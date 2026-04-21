@@ -3,20 +3,24 @@ import { supabase } from "@/api/supabaseClient";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowLeft, ShoppingBag, Sun, Droplets, Ruler, Minus, Plus } from "lucide-react";
+import {
+  ArrowLeft, ShoppingBag, Sun, Droplets, Ruler,
+  Minus, Plus, MessageCircle, CalendarClock, AlertCircle
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCart } from "../components/layout/AppLayout";
 
-const LIGHT_LABELS = { sol_directo: "Sol directo", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
-const WATER_LABELS = { frecuente: "Riego frecuente", moderado: "Riego moderado", bajo: "Riego bajo" };
-const SIZE_LABELS = { pequeño: "Pequeño", mediano: "Mediano", grande: "Grande" };
+const LIGHT_LABELS    = { sol_directo: "Sol directo", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
+const WATER_LABELS    = { frecuente: "Riego frecuente", moderado: "Riego moderado", bajo: "Riego bajo" };
+const SIZE_LABELS     = { pequeño: "Pequeño", mediano: "Mediano", grande: "Grande" };
 const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };
+const WHATSAPP_URL    = "https://api.whatsapp.com/send/?phone=56931495038";
 
 export default function ProductDetail() {
   const { id: productId } = useParams();
   const { addToCart } = useCart();
-  const [qty, setQty] = useState(1);
+  const [qty, setQty]     = useState(1);
   const [added, setAdded] = useState(false);
 
   const { data: product, isLoading } = useQuery({
@@ -33,12 +37,21 @@ export default function ProductDetail() {
     enabled: !!productId,
   });
 
+  const sinStock = typeof product?.stock === "number" && product.stock <= 0;
+
   const handleAdd = () => {
-    if (product) {
+    if (product && !sinStock) {
       addToCart(product, qty);
       setAdded(true);
       setTimeout(() => setAdded(false), 2000);
     }
+  };
+
+  const handleEncargo = () => {
+    const msg = encodeURIComponent(
+      `Hola Camila! 🌿 Quiero encargar:\n\n*${product.name}* x${qty} unidad${qty > 1 ? "es" : ""} — $${product.price?.toLocaleString("es-CL")} CLP c/u\n\n¿Está disponible el próximo martes?`
+    );
+    window.open(`${WHATSAPP_URL}&text=${msg}`, "_blank");
   };
 
   if (isLoading) {
@@ -75,6 +88,7 @@ export default function ProductDetail() {
       </Link>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
+        {/* Imagen */}
         <motion.div
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
@@ -84,15 +98,23 @@ export default function ProductDetail() {
             <img
               src={product.image_url}
               alt={product.name}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${sinStock ? "opacity-60 grayscale" : ""}`}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
               <ShoppingBag className="w-16 h-16 text-muted-foreground/20" />
             </div>
           )}
+          {sinStock && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="bg-foreground/80 text-white font-mono text-sm font-semibold px-5 py-2 rounded-full tracking-widest uppercase">
+                Agotado
+              </span>
+            </div>
+          )}
         </motion.div>
 
+        {/* Info */}
         <motion.div
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
@@ -117,6 +139,7 @@ export default function ProductDetail() {
             </p>
           )}
 
+          {/* Cuidados (plantas) */}
           {product.category === "planta" && (
             <div className="border rounded-lg p-5 mb-8 space-y-4 bg-card">
               <h3 className="font-mono text-xs tracking-widest uppercase text-muted-foreground">Cuidados</h3>
@@ -150,8 +173,9 @@ export default function ProductDetail() {
             </div>
           )}
 
+          {/* Selector de cantidad */}
           <div className="flex items-center gap-4 mt-auto">
-            <div className="flex items-center border rounded-lg">
+            <div className={`flex items-center border rounded-lg ${sinStock ? "opacity-40 pointer-events-none" : ""}`}>
               <Button variant="ghost" size="icon" onClick={() => setQty(Math.max(1, qty - 1))} className="h-10 w-10">
                 <Minus className="w-4 h-4" />
               </Button>
@@ -161,14 +185,45 @@ export default function ProductDetail() {
               </Button>
             </div>
 
-            <Button
-              onClick={handleAdd}
-              className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm h-10"
-            >
-              <ShoppingBag className="w-4 h-4 mr-2" />
-              {added ? "¡Agregado!" : "Agregar al carrito"}
-            </Button>
+            {sinStock ? (
+              <Button
+                onClick={handleEncargo}
+                className="flex-1 bg-green-600 hover:bg-green-700 text-white font-body text-sm h-10"
+              >
+                <MessageCircle className="w-4 h-4 mr-2" />
+                Encargar por WhatsApp
+              </Button>
+            ) : (
+              <Button
+                onClick={handleAdd}
+                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm h-10"
+              >
+                <ShoppingBag className="w-4 h-4 mr-2" />
+                {added ? "¡Agregado!" : "Agregar al carrito"}
+              </Button>
+            )}
           </div>
+
+          {/* Aviso encargo */}
+          {sinStock && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2"
+            >
+              <div className="flex items-center gap-2 text-amber-800 font-body text-sm font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                Este producto está agotado — puedes encargarlo
+              </div>
+              <div className="flex items-center gap-2 text-amber-700 font-body text-sm">
+                <CalendarClock className="w-4 h-4 shrink-0" />
+                Los encargos se entregan <strong>todos los martes</strong>
+              </div>
+              <p className="text-xs font-body text-amber-600">
+                Escríbenos por WhatsApp y te confirmamos disponibilidad y fecha de entrega.
+              </p>
+            </motion.div>
+          )}
         </motion.div>
       </div>
     </div>
