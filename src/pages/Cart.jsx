@@ -70,24 +70,26 @@ export default function Cart() {
 
     setSubmitting(true);
 
-    // 1. Crear pedido en Supabase
-    const orderData = {
-      ...form,
-      items: cart.map((item) => ({
-        product_id: item.product_id,
-        product_name: item.product_name,
-        quantity: item.quantity,
-        price: item.price,
-      })),
-      total: orderTotal,
-      status: "pendiente",
-    };
+    // Generar UUID en el cliente para no necesitar leer el pedido de vuelta (RLS)
+    const orderId = crypto.randomUUID();
 
-    const { data: order, error: orderError } = await supabase
+    const orderItems = cart.map((item) => ({
+      product_id: item.product_id,
+      product_name: item.product_name,
+      quantity: item.quantity,
+      price: item.price,
+    }));
+
+    // 1. Crear pedido en Supabase (INSERT sin SELECT — el cliente anónimo no puede leer)
+    const { error: orderError } = await supabase
       .from("orders")
-      .insert(orderData)
-      .select()
-      .single();
+      .insert({
+        id: orderId,
+        ...form,
+        items: orderItems,
+        total: orderTotal,
+        status: "pendiente",
+      });
 
     if (orderError) {
       toast({ title: "Error al crear el pedido", description: orderError.message, variant: "destructive" });
@@ -98,9 +100,9 @@ export default function Cart() {
     clearCart();
 
     if (paymentMethod === "whatsapp") {
-      const items = order.items?.map((i) => `• ${i.product_name} x${i.quantity}`).join("\n") || "";
+      const itemsText = orderItems.map((i) => `• ${i.product_name} x${i.quantity}`).join("\n");
       const msg = encodeURIComponent(
-        `Hola Camila! 🌿 Quiero hacer un pedido:\n\n${items}\n\nSubtotal: $${cartTotal.toLocaleString("es-CL")} CLP\nEnvío: $${shippingInfo.cost.toLocaleString("es-CL")} CLP\nTotal: $${orderTotal.toLocaleString("es-CL")} CLP\nNombre: ${form.customer_name}\nTeléfono: ${form.customer_phone}\nEntrega: ${form.delivery_method === "retiro_local" ? "Retiro en tienda" : "Despacho a " + form.customer_address}`
+        `Hola Camila! 🌿 Quiero hacer un pedido:\n\n${itemsText}\n\nSubtotal: $${cartTotal.toLocaleString("es-CL")} CLP\nEnvío: $${shippingInfo.cost.toLocaleString("es-CL")} CLP\nTotal: $${orderTotal.toLocaleString("es-CL")} CLP\nNombre: ${form.customer_name}\nTeléfono: ${form.customer_phone}\nEntrega: ${form.delivery_method === "retiro_local" ? "Retiro en tienda" : "Despacho a " + form.customer_address}`
       );
       window.open(`${WHATSAPP_URL}&text=${msg}`, "_blank");
       setStep("success");
@@ -112,8 +114,8 @@ export default function Cart() {
     try {
       const { data: mpData, error: mpError } = await supabase.functions.invoke("create-mp-preference", {
         body: {
-          order_id: order.id,
-          items: order.items,
+          order_id: orderId,
+          items: orderItems,
           shipping_cost: shippingInfo.cost,
           customer: {
             name: form.customer_name,
