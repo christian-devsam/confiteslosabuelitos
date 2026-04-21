@@ -1,32 +1,21 @@
 // Supabase Edge Function: mp-webhook
-// Recibe notificaciones IPN de MercadoPago y actualiza el estado del pedido en Supabase.
-//
-// MercadoPago envía un POST a esta URL cuando cambia el estado de un pago.
-// URL del webhook: https://<tu-project-ref>.supabase.co/functions/v1/mp-webhook
-//
-// Variables de entorno requeridas:
-//   MP_ACCESS_TOKEN          →  tu Access Token de MercadoPago
-//   SUPABASE_URL             →  inyectado automáticamente por Supabase
-//   SUPABASE_SERVICE_ROLE_KEY →  inyectado automáticamente por Supabase
+// Recibe notificaciones de MercadoPago, actualiza el pedido y descuenta stock.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const MP_STATUS_MAP: Record<string, string> = {
-  approved: "confirmado",
-  pending: "pendiente",
-  in_process: "pendiente",
-  rejected: "cancelado",
-  refunded: "cancelado",
-  cancelled: "cancelado",
+  approved:     "confirmado",
+  pending:      "pendiente",
+  in_process:   "pendiente",
+  rejected:     "cancelado",
+  refunded:     "cancelado",
+  cancelled:    "cancelado",
   charged_back: "cancelado",
 };
 
 serve(async (req) => {
-  // MercadoPago envía GET para validar la URL y POST para notificar
-  if (req.method === "GET") {
-    return new Response("OK", { status: 200 });
-  }
+  if (req.method === "GET") return new Response("OK", { status: 200 });
 
   try {
     const MP_ACCESS_TOKEN = Deno.env.get("MP_ACCESS_TOKEN");
@@ -39,58 +28,73 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // Obtener los datos de la notificación
     const body = await req.json().catch(() => null);
-    const url = new URL(req.url);
+    const url  = new URL(req.url);
 
-    const topic = body?.type || url.searchParams.get("topic");
+    const topic      = body?.type || url.searchParams.get("topic");
     const resourceId = body?.data?.id || url.searchParams.get("id");
 
-    if (!topic || !resourceId) {
-      return new Response("Notificación ignorada (sin topic o id)", { status: 200 });
-    }
+    if (!topic || !resourceId) return new Response("OK", { status: 200 });
+    if (topic !== "payment")   return new Response("OK", { status: 200 });
 
-    // Solo procesar notificaciones de pagos
-    if (topic !== "payment") {
-      return new Response("OK", { status: 200 });
-    }
-
-    // Consultar el pago a la API de MP para obtener estado real
+    // 1. Consultar el pago en la API de MercadoPago
     const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${resourceId}`, {
       headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
     });
 
-    // Si el pago no existe (ej: ID de prueba/simulación), responder 200 igualmente
     if (!mpRes.ok) {
-      console.log(`Pago ${resourceId} no encontrado en MP (status ${mpRes.status}) — puede ser simulación`);
+      // ID de prueba/simulación — ignorar
+      console.log(`Pago ${resourceId} no encontrado (simulación)`);
       return new Response("OK", { status: 200 });
     }
 
     const payment = await mpRes.json();
     const { status, external_reference, id: mp_payment_id } = payment;
 
-    if (!external_reference) {
-      return new Response("Sin external_reference", { status: 200 });
-    }
+    if (!external_reference) return new Response("OK", { status: 200 });
 
     const newStatus = MP_STATUS_MAP[status] ?? "pendiente";
 
-    // Actualizar el pedido en Supabase
-    const { error } = await supabase
+    // 2. Actualizar estado del pedido
+    const { data: order, error: orderError } = await supabase
       .from("orders")
       .update({
-        status: newStatus,
-        mp_payment_id: String(mp_payment_id),
+        status:            newStatus,
+        mp_payment_id:     String(mp_payment_id),
         mp_payment_status: status,
       })
-      .eq("id", external_reference);
+      .eq("id", external_reference)
+      .select("items, mp_payment_id")
+      .single();
 
-    if (error) {
-      console.error("Error actualizando orden:", error);
+    if (orderError) {
+      console.error("Error actualizando pedido:", orderError);
       return new Response("Error DB", { status: 500 });
     }
 
-    console.log(`Pedido ${external_reference} actualizado → ${newStatus} (MP: ${status})`);
+    console.log(`Pedido ${external_reference} → ${newStatus} (MP: ${status})`);
+
+    // 3. Si el pago fue APROBADO, descontar stock atómicamente
+    if (status === "approved" && order?.items?.length) {
+      const { data: stockResult, error: stockError } = await supabase
+        .rpc("reduce_stock_on_payment", { order_items: order.items });
+
+      if (stockError) {
+        // Stock insuficiente u otro error — loguear pero no fallar el webhook
+        // El pedido ya quedó confirmado; resolver manualmente si es necesario
+        console.error("Error al descontar stock:", stockError.message);
+
+        // Registrar la advertencia en el pedido
+        await supabase
+          .from("orders")
+          .update({ notes: `[ADVERTENCIA STOCK] ${stockError.message}` })
+          .eq("id", external_reference)
+          .is("notes", null); // Solo si no tiene notas previas
+      } else {
+        console.log("Stock descontado:", JSON.stringify(stockResult));
+      }
+    }
+
     return new Response("OK", { status: 200 });
   } catch (err) {
     console.error(err);
