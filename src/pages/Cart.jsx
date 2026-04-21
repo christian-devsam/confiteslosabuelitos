@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/api/supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
@@ -14,7 +14,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useCart } from "../components/layout/AppLayout";
 import { useToast } from "@/components/ui/use-toast";
 import { getShippingCost } from "@/lib/shippingCosts";
-import AddressMapPicker from "@/components/checkout/AddressMapPicker";
+
+// Lazy load del mapa para no bloquear la carga inicial
+const AddressMapPicker = lazy(() => import("@/components/checkout/AddressMapPicker"));
 
 const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56931495038";
 
@@ -122,15 +124,27 @@ export default function Cart() {
       });
 
       if (mpError || !mpData?.init_point) {
-        // Fallback: abrir checkout genérico si la Edge Function no está configurada
-        toast({ title: "Redirigiendo a MercadoPago...", description: "Pago por link estático" });
-        window.open("https://mpago.la/2VG9JhM", "_blank");
-      } else {
-        // Abrir MercadoPago Checkout Pro con la preferencia dinámica
-        window.open(mpData.init_point, "_blank");
+        console.error("Error Edge Function MP:", mpError || mpData);
+        toast({
+          title: "Error al conectar con MercadoPago",
+          description: "El pedido fue guardado. Contáctanos por WhatsApp para coordinar el pago.",
+          variant: "destructive",
+        });
+        setSubmitting(false);
+        return;
       }
-    } catch {
-      window.open("https://mpago.la/2VG9JhM", "_blank");
+
+      // Abrir MercadoPago Checkout Pro con la preferencia dinámica
+      window.open(mpData.init_point, "_blank");
+    } catch (err) {
+      console.error("Error MercadoPago:", err);
+      toast({
+        title: "Error al conectar con MercadoPago",
+        description: "El pedido fue guardado. Contáctanos por WhatsApp para coordinar el pago.",
+        variant: "destructive",
+      });
+      setSubmitting(false);
+      return;
     }
 
     setStep("success");
@@ -285,11 +299,13 @@ export default function Cart() {
             {form.delivery_method === "despacho_puente_alto" && (
               <div className="space-y-2">
                 <Label className="font-body text-sm">Busca tu dirección en el mapa *</Label>
-                <AddressMapPicker
-                  value={form.customer_address}
-                  onChange={(addr) => setForm((prev) => ({ ...prev, customer_address: addr }))}
-                  onShippingChange={(info) => setShippingInfo(info)}
-                />
+                <Suspense fallback={<div className="h-64 bg-muted rounded-xl animate-pulse" />}>
+                  <AddressMapPicker
+                    value={form.customer_address}
+                    onChange={(addr) => setForm((prev) => ({ ...prev, customer_address: addr }))}
+                    onShippingChange={(info) => setShippingInfo(info)}
+                  />
+                </Suspense>
               </div>
             )}
 

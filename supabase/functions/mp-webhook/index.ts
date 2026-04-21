@@ -60,8 +60,10 @@ serve(async (req) => {
       headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
     });
 
+    // Si el pago no existe (ej: ID de prueba/simulación), responder 200 igualmente
     if (!mpRes.ok) {
-      return new Response("Error consultando MP", { status: 400 });
+      console.log(`Pago ${resourceId} no encontrado en MP (status ${mpRes.status}) — puede ser simulación`);
+      return new Response("OK", { status: 200 });
     }
 
     const payment = await mpRes.json();
