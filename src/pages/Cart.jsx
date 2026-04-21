@@ -99,6 +99,22 @@ export default function Cart() {
 
     clearCart();
 
+    // Evento de conversión para Google Ads / GTM
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({
+      event: "purchase",
+      ecommerce: {
+        transaction_id: orderId,
+        value: orderTotal,
+        currency: "CLP",
+        items: orderItems.map((item) => ({
+          item_name: item.product_name,
+          price: item.price,
+          quantity: item.quantity,
+        })),
+      },
+    });
+
     if (paymentMethod === "whatsapp") {
       const itemsText = orderItems.map((i) => `• ${i.product_name} x${i.quantity}`).join("\n");
       const msg = encodeURIComponent(
