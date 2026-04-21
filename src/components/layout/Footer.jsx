@@ -53,7 +53,7 @@ export default function Footer() {
               <div className="flex items-start gap-3">
                 <Phone className="w-4 h-4 mt-0.5 text-primary shrink-0" />
                 <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-body text-sm text-primary hover:underline">
-                  +56 9 3149 5038 (Camila)
+                  +56 9 5195 5235 (Camila)
                 </a>
               </div>
             </div>
@@ -61,9 +61,17 @@ export default function Footer() {
         </div>
 
         <div className="border-t border-white/10 mt-12 pt-8">
-          <p className="font-body text-xs text-white/30 text-center">
-            © {new Date().getFullYear()} Jardín de Sama · Puente Alto, Chile · Con 💚 por Camila
-          </p>
+        <p className="font-body text-xs text-white/30 text-center">
+            © {new Date().getFullYear()} Plantas de Camila · Puente Alto, Chile · Con 💚 por{' '}
+            <a 
+            href="https://christian-devsam.github.io/myPortfolioChristianDev/" 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="hover:text-white transition-colors"
+            >
+            ChristianDEV
+            </a>
+        </p>
         </div>
       </div>
     </footer>);

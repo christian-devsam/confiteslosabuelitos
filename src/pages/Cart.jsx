@@ -1,8 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/api/supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trash2, Minus, Plus, ShoppingBag, ArrowLeft, CheckCircle, CreditCard, MessageCircle } from "lucide-react";
+import {
+  Trash2, Minus, Plus, ShoppingBag, ArrowLeft,
+  CheckCircle, MessageCircle, CreditCard
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,15 +14,17 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useCart } from "../components/layout/AppLayout";
 import { useToast } from "@/components/ui/use-toast";
 import { getShippingCost } from "@/lib/shippingCosts";
+import AddressMapPicker from "@/components/checkout/AddressMapPicker";
 
 const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56931495038";
-const MERCADOPAGO_LINK = "https://mpago.la/2VG9JhM";
 
 export default function Cart() {
   const { cart, removeFromCart, updateQuantity, clearCart, cartTotal } = useCart();
   const { toast } = useToast();
   const [step, setStep] = useState("cart");
   const [submitting, setSubmitting] = useState(false);
+  const [mpReady, setMpReady] = useState(false);
+
   const [form, setForm] = useState({
     customer_name: "",
     customer_phone: "",
@@ -34,26 +39,36 @@ export default function Cart() {
 
   const orderTotal = cartTotal + shippingInfo.cost;
 
-  const handleAddressChange = (address) => {
-    setForm((prev) => ({ ...prev, customer_address: address }));
-    if (form.delivery_method === "despacho_puente_alto") {
-      setShippingInfo(getShippingCost(address));
-    }
-  };
+  // Cargar el SDK de MercadoPago dinámicamente
+  useEffect(() => {
+    if (document.getElementById("mp-sdk")) { setMpReady(true); return; }
+    const script = document.createElement("script");
+    script.id = "mp-sdk";
+    script.src = "https://sdk.mercadopago.com/js/v2";
+    script.onload = () => setMpReady(true);
+    document.body.appendChild(script);
+  }, []);
 
   const handleDeliveryChange = (v) => {
-    setForm((prev) => ({ ...prev, delivery_method: v }));
-    if (v === "retiro_local") {
-      setShippingInfo({ cost: 0, comuna: null, zona: null });
-    } else {
-      setShippingInfo(getShippingCost(form.customer_address));
-    }
+    setForm((prev) => ({ ...prev, delivery_method: v, customer_address: "" }));
+    setShippingInfo({ cost: 0, comuna: null, zona: null });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (form.delivery_method === "despacho_puente_alto" && !form.customer_address) {
+      toast({ title: "Ingresa tu dirección de entrega", variant: "destructive" });
+      return;
+    }
+    if (form.delivery_method === "despacho_puente_alto" && shippingInfo.zona === "fuera_de_cobertura") {
+      toast({ title: "Dirección fuera del área de cobertura", description: "Solo despachamos en la Región Metropolitana.", variant: "destructive" });
+      return;
+    }
+
     setSubmitting(true);
 
+    // 1. Crear pedido en Supabase
     const orderData = {
       ...form,
       items: cart.map((item) => ({
@@ -66,28 +81,56 @@ export default function Cart() {
       status: "pendiente",
     };
 
-    const { data: order, error } = await supabase
+    const { data: order, error: orderError } = await supabase
       .from("orders")
       .insert(orderData)
       .select()
       .single();
 
-    if (error) {
-      toast({ title: "Error al procesar el pedido", description: error.message, variant: "destructive" });
+    if (orderError) {
+      toast({ title: "Error al crear el pedido", description: orderError.message, variant: "destructive" });
       setSubmitting(false);
       return;
     }
 
     clearCart();
 
-    if (paymentMethod === "mercadopago") {
-      window.open(MERCADOPAGO_LINK, "_blank");
-    } else {
-      const items = order.items?.map(i => `• ${i.product_name} x${i.quantity}`).join("\n") || "";
+    if (paymentMethod === "whatsapp") {
+      const items = order.items?.map((i) => `• ${i.product_name} x${i.quantity}`).join("\n") || "";
       const msg = encodeURIComponent(
         `Hola Camila! 🌿 Quiero hacer un pedido:\n\n${items}\n\nSubtotal: $${cartTotal.toLocaleString("es-CL")} CLP\nEnvío: $${shippingInfo.cost.toLocaleString("es-CL")} CLP\nTotal: $${orderTotal.toLocaleString("es-CL")} CLP\nNombre: ${form.customer_name}\nTeléfono: ${form.customer_phone}\nEntrega: ${form.delivery_method === "retiro_local" ? "Retiro en tienda" : "Despacho a " + form.customer_address}`
       );
       window.open(`${WHATSAPP_URL}&text=${msg}`, "_blank");
+      setStep("success");
+      setSubmitting(false);
+      return;
+    }
+
+    // 2. Para MercadoPago: llamar Edge Function para crear preferencia dinámica
+    try {
+      const { data: mpData, error: mpError } = await supabase.functions.invoke("create-mp-preference", {
+        body: {
+          order_id: order.id,
+          items: order.items,
+          shipping_cost: shippingInfo.cost,
+          customer: {
+            name: form.customer_name,
+            email: form.customer_email || "cliente@plantasdecamila.cl",
+            phone: form.customer_phone,
+          },
+        },
+      });
+
+      if (mpError || !mpData?.init_point) {
+        // Fallback: abrir checkout genérico si la Edge Function no está configurada
+        toast({ title: "Redirigiendo a MercadoPago...", description: "Pago por link estático" });
+        window.open("https://mpago.la/2VG9JhM", "_blank");
+      } else {
+        // Abrir MercadoPago Checkout Pro con la preferencia dinámica
+        window.open(mpData.init_point, "_blank");
+      }
+    } catch {
+      window.open("https://mpago.la/2VG9JhM", "_blank");
     }
 
     setStep("success");
@@ -102,7 +145,7 @@ export default function Cart() {
           <h1 className="font-heading text-3xl font-semibold mb-4">¡Pedido recibido!</h1>
           <p className="font-body text-muted-foreground mb-8 leading-relaxed">
             {paymentMethod === "mercadopago"
-              ? "Se abrió MercadoPago para completar tu pago. ¡Gracias por tu compra en Plantas de Camila! 🌿"
+              ? "Se abrió MercadoPago para completar tu pago. ¡Gracias por comprar en Plantas de Camila! 🌿"
               : "Se abrió WhatsApp para coordinar tu pedido con Camila. ¡Gracias! 🌿"}
           </p>
           <Link to="/catalogo">
@@ -122,9 +165,7 @@ export default function Cart() {
         <h1 className="font-heading text-3xl font-semibold mb-4">Carrito vacío</h1>
         <p className="font-body text-muted-foreground mb-8">Explora nuestro catálogo y agrega productos</p>
         <Link to="/catalogo">
-          <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-            Ver catálogo
-          </Button>
+          <Button className="bg-primary text-primary-foreground hover:bg-primary/90">Ver catálogo</Button>
         </Link>
       </div>
     );
@@ -203,6 +244,7 @@ export default function Cart() {
       ) : (
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-10">
           <div className="lg:col-span-2 space-y-6">
+            {/* Datos del cliente */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label className="font-body text-sm">Nombre *</Label>
@@ -212,12 +254,13 @@ export default function Cart() {
                 <Label className="font-body text-sm">Teléfono *</Label>
                 <Input required value={form.customer_phone} onChange={(e) => setForm({ ...form, customer_phone: e.target.value })} className="font-body" />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2 md:col-span-2">
                 <Label className="font-body text-sm">Email</Label>
                 <Input type="email" value={form.customer_email} onChange={(e) => setForm({ ...form, customer_email: e.target.value })} className="font-body" />
               </div>
             </div>
 
+            {/* Método de entrega */}
             <div className="space-y-3">
               <Label className="font-body text-sm">Método de entrega</Label>
               <RadioGroup value={form.delivery_method} onValueChange={handleDeliveryChange}>
@@ -225,7 +268,7 @@ export default function Cart() {
                   <RadioGroupItem value="retiro_local" id="retiro" />
                   <Label htmlFor="retiro" className="font-body text-sm cursor-pointer flex-1">
                     <span className="font-medium">Retiro en tienda</span>
-                    <span className="block text-xs text-muted-foreground mt-0.5">Puente Alto · Sin costo</span>
+                    <span className="block text-xs text-muted-foreground mt-0.5">Domingo Tocornal #1175, Puente Alto · Sin costo</span>
                   </Label>
                 </div>
                 <div className="flex items-center gap-3 p-4 border rounded-lg cursor-pointer hover:bg-muted/50">
@@ -238,35 +281,25 @@ export default function Cart() {
               </RadioGroup>
             </div>
 
+            {/* Mapa de dirección (solo si es despacho) */}
             {form.delivery_method === "despacho_puente_alto" && (
               <div className="space-y-2">
-                <Label className="font-body text-sm">Dirección de entrega *</Label>
-                <Input
-                  required
-                  placeholder="Ej: Av. Las Condes 1234, Las Condes"
+                <Label className="font-body text-sm">Busca tu dirección en el mapa *</Label>
+                <AddressMapPicker
                   value={form.customer_address}
-                  onChange={(e) => handleAddressChange(e.target.value)}
-                  className="font-body"
+                  onChange={(addr) => setForm((prev) => ({ ...prev, customer_address: addr }))}
+                  onShippingChange={(info) => setShippingInfo(info)}
                 />
-                {form.customer_address && (
-                  <div className={`flex items-center justify-between text-xs font-body rounded-lg px-3 py-2 mt-1 ${
-                    shippingInfo.cost === 0 ? "bg-green-50 text-green-700" : "bg-accent/50 text-accent-foreground"
-                  }`}>
-                    <span>{shippingInfo.zona || "Ingresa tu comuna para calcular el envío"}</span>
-                    <span className="font-semibold">
-                      {shippingInfo.cost === 0 ? "Sin costo" : `+$${shippingInfo.cost.toLocaleString("es-CL")}`}
-                    </span>
-                  </div>
-                )}
               </div>
             )}
 
             <div className="space-y-2">
               <Label className="font-body text-sm">Notas adicionales</Label>
-              <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="font-body" placeholder="Indicaciones especiales..." />
+              <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="font-body" placeholder="Indicaciones especiales, referencias del lugar..." />
             </div>
           </div>
 
+          {/* Panel de resumen y pago */}
           <div className="border rounded-lg p-6 bg-card h-fit sticky top-24">
             <h3 className="font-heading text-lg font-semibold mb-4">Resumen</h3>
             <div className="space-y-2 mb-4">
@@ -277,15 +310,22 @@ export default function Cart() {
                 </div>
               ))}
             </div>
+
             <div className="border-t pt-4 space-y-2 mb-6">
               <div className="flex justify-between font-body text-sm text-muted-foreground">
                 <span>Subtotal</span>
                 <span>${cartTotal.toLocaleString("es-CL")}</span>
               </div>
-              {form.delivery_method === "despacho_puente_alto" && (
+              {form.delivery_method === "despacho_puente_alto" && shippingInfo.cost > 0 && (
                 <div className="flex justify-between font-body text-sm text-muted-foreground">
                   <span>Envío{shippingInfo.comuna ? ` (${shippingInfo.comuna})` : ""}</span>
-                  <span>{shippingInfo.cost === 0 ? "Gratis" : `$${shippingInfo.cost.toLocaleString("es-CL")}`}</span>
+                  <span>${shippingInfo.cost.toLocaleString("es-CL")}</span>
+                </div>
+              )}
+              {form.delivery_method === "despacho_puente_alto" && shippingInfo.cost === 0 && shippingInfo.comuna && (
+                <div className="flex justify-between font-body text-sm text-green-700">
+                  <span>Envío ({shippingInfo.comuna})</span>
+                  <span>Gratis</span>
                 </div>
               )}
               <div className="flex justify-between pt-2 border-t">
@@ -293,6 +333,8 @@ export default function Cart() {
                 <span className="font-heading text-lg font-semibold text-primary">${orderTotal.toLocaleString("es-CL")}</span>
               </div>
             </div>
+
+            {/* Método de pago */}
             <div className="mb-4">
               <p className="font-body text-xs text-muted-foreground mb-2 font-medium uppercase tracking-wide">Método de pago</p>
               <div className="grid grid-cols-2 gap-2">
@@ -323,12 +365,20 @@ export default function Cart() {
               </div>
             </div>
 
-            <Button type="submit" disabled={submitting} className={`w-full font-body ${
-              paymentMethod === "mercadopago"
-                ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                : "bg-green-600 text-white hover:bg-green-700"
-            }`}>
-              {submitting ? "Procesando..." : paymentMethod === "mercadopago" ? "Pagar con MercadoPago" : "Pedir por WhatsApp"}
+            <Button
+              type="submit"
+              disabled={submitting}
+              className={`w-full font-body ${
+                paymentMethod === "mercadopago"
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "bg-green-600 text-white hover:bg-green-700"
+              }`}
+            >
+              {submitting
+                ? "Procesando..."
+                : paymentMethod === "mercadopago"
+                ? "Pagar con MercadoPago"
+                : "Pedir por WhatsApp"}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setStep("cart")} className="w-full mt-2 font-body text-sm">
               Volver al carrito

@@ -3,8 +3,8 @@ import { motion } from "framer-motion";
 import { Truck, HandHeart, MapPin, Clock } from "lucide-react";
 
 const features = [
-{ icon: HandHeart, title: "Entrega a mano", desc: "Cada planta es transportada con cuidado artesanal" },
-{ icon: MapPin, title: "Puente Alto", desc: "Despacho local en la comuna y alrededores" },
+{ icon: HandHeart, title: "Calidad y dedicación", desc: "Cada planta es transportada con cuidado y amor" },
+{ icon: MapPin, title: "Región Metropolitana", desc: "Despacho local en tú comuna y alrededores" },
 { icon: Clock, title: "Retiro en tienda", desc: "Ven a conocernos y elige tus favoritas" },
 { icon: Truck, title: "Despacho seguro", desc: "Empaque especializado para plantas vivas" }];
 
@@ -20,7 +20,7 @@ export default function DeliveryBanner() {
           className="text-center mb-14">
           
           <span className="font-mono text-xs tracking-widest uppercase text-primary mb-3 block">
-            Cómo te llegamos
+            Cómo llegamos a tí
           </span>
           <h2 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight">
             Entrega con cariño
