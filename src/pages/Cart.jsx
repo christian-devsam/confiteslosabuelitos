@@ -4,7 +4,7 @@ import { supabase } from "@/api/supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Trash2, Minus, Plus, ShoppingBag, ArrowLeft,
-  CheckCircle, MessageCircle, CreditCard
+  CheckCircle, MessageCircle, CreditCard, Tag, X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +39,39 @@ export default function Cart() {
   const [paymentMethod, setPaymentMethod] = useState("mercadopago");
   const [shippingInfo, setShippingInfo] = useState({ cost: 0, comuna: null, zona: null });
 
-  const orderTotal = cartTotal + shippingInfo.cost;
+  // Cupón de descuento
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, percent }
+  const [couponStatus, setCouponStatus] = useState("idle"); // idle | loading | success | error
+  const [couponError, setCouponError] = useState("");
+
+  const discountAmount = appliedCoupon
+    ? Math.round(cartTotal * appliedCoupon.percent / 100)
+    : 0;
+  const orderTotal = cartTotal + shippingInfo.cost - discountAmount;
+
+  const applyCoupon = async () => {
+    if (!couponInput.trim()) return;
+    setCouponStatus("loading");
+    setCouponError("");
+    const { data: percent, error } = await supabase.rpc("validate_discount_code", {
+      p_code: couponInput.trim(),
+    });
+    if (error || !percent) {
+      setCouponStatus("error");
+      setCouponError("Código inválido, expirado o sin usos disponibles");
+      return;
+    }
+    setAppliedCoupon({ code: couponInput.trim().toUpperCase(), percent });
+    setCouponStatus("success");
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponStatus("idle");
+    setCouponError("");
+  };
 
   // Cargar el SDK de MercadoPago dinámicamente
   useEffect(() => {
@@ -70,6 +102,22 @@ export default function Cart() {
 
     setSubmitting(true);
 
+    // Intentar canjear el cupón antes de crear el pedido (verificación atómica)
+    if (appliedCoupon) {
+      const { data: redeemed, error: redeemError } = await supabase.rpc("redeem_discount_code", {
+        p_code: appliedCoupon.code,
+      });
+      if (redeemError || !redeemed) {
+        toast({
+          title: "El código de descuento ya no está disponible",
+          description: "Fue agotado por otro usuario. El pedido continúa sin descuento.",
+          variant: "destructive",
+        });
+        setAppliedCoupon(null);
+        setCouponStatus("idle");
+      }
+    }
+
     // Generar UUID en el cliente para no necesitar leer el pedido de vuelta (RLS)
     const orderId = crypto.randomUUID();
 
@@ -89,6 +137,8 @@ export default function Cart() {
         items: orderItems,
         total: orderTotal,
         status: "pendiente",
+        discount_code: appliedCoupon?.code || null,
+        discount_amount: discountAmount || 0,
       });
 
     if (orderError) {
@@ -133,6 +183,7 @@ export default function Cart() {
           order_id: orderId,
           items: orderItems,
           shipping_cost: shippingInfo.cost,
+          discount_amount: discountAmount,
           customer: {
             name: form.customer_name,
             email: form.customer_email || "cliente@plantasdecamila.cl",
@@ -350,6 +401,54 @@ export default function Cart() {
               ))}
             </div>
 
+            {/* Cupón de descuento */}
+            <div className="border-t pt-4 pb-3">
+              {appliedCoupon ? (
+                <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                  <span className="font-body text-sm text-green-700 flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5" />
+                    {appliedCoupon.code} — {appliedCoupon.percent}% off
+                  </span>
+                  <button onClick={removeCoupon} className="text-muted-foreground hover:text-destructive transition-colors">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Código de descuento"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase());
+                        setCouponError("");
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), applyCoupon())}
+                      className="font-body text-xs h-8"
+                      disabled={couponStatus === "loading"}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={applyCoupon}
+                      disabled={couponStatus === "loading" || !couponInput.trim()}
+                      className="font-body text-xs h-8 shrink-0"
+                    >
+                      {couponStatus === "loading" ? (
+                        <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        "Aplicar"
+                      )}
+                    </Button>
+                  </div>
+                  {couponError && (
+                    <p className="text-xs text-destructive font-body">{couponError}</p>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="border-t pt-4 space-y-2 mb-6">
               <div className="flex justify-between font-body text-sm text-muted-foreground">
                 <span>Subtotal</span>
@@ -365,6 +464,12 @@ export default function Cart() {
                 <div className="flex justify-between font-body text-sm text-green-700">
                   <span>Envío ({shippingInfo.comuna})</span>
                   <span>Gratis</span>
+                </div>
+              )}
+              {discountAmount > 0 && (
+                <div className="flex justify-between font-body text-sm text-green-700 font-medium">
+                  <span>Descuento ({appliedCoupon.percent}%)</span>
+                  <span>-${discountAmount.toLocaleString("es-CL")}</span>
                 </div>
               )}
               <div className="flex justify-between pt-2 border-t">

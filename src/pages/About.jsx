@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 
 const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56931495038";
 
-const ABOUT_IMAGE = "https://images.unsplash.com/photo-1524247108137-732e0f642303?w=1200&q=85";
+const ABOUT_IMAGE = "https://algmlfvirxlxmwvwooak.supabase.co/storage/v1/object/public/productos/fotonosotros.jpeg";
 
 const values = [
 { icon: Leaf, title: "Selección cuidadosa", desc: "Cada planta es elegida y cultivada con atención al detalle" },
@@ -27,11 +27,11 @@ export default function About() {
               Nuestra historia
             </span>
             <h1 className="font-heading text-4xl md:text-5xl font-semibold tracking-tight mb-6">
-              Desde Puente Alto,
+              Desde tu rincón verde,
               <br />
               <span className="italic text-primary">con amor por las plantas</span>
             </h1>
-            <p className="font-body text-muted-foreground leading-relaxed mb-6">Somos un vivero familiar dedicado a llevar la belleza de la naturaleza a cada hogar. En plantas de camila ofrecemos plantas ornamentales cuidadosamente seleccionadas, maceteros decorativos artesanales y tierra de hojas premium para que tus plantas crezcan sanas y hermosas.
+            <p className="font-body text-muted-foreground leading-relaxed mb-6">Somos un emprendimiento familiar que ofrece variedad en plantas de interior, exterior, maceteros decorativos, sustratos y mucho más, pensados para transformar tu hogar en un oasis verde. Nuestro compromiso es ayudarte a encontrar la planta perfecta que se adapte a tu espacio y estilo de vida.
 
 
 

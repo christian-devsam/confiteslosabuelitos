@@ -19,7 +19,7 @@ serve(async (req) => {
   }
 
   try {
-    const { order_id, items, shipping_cost, customer } = await req.json();
+    const { order_id, items, shipping_cost, discount_amount, customer } = await req.json();
 
     const MP_ACCESS_TOKEN = Deno.env.get("MP_ACCESS_TOKEN");
     const SITE_URL = Deno.env.get("SITE_URL") ?? "https://plantasdecamila.vercel.app";
@@ -49,8 +49,9 @@ serve(async (req) => {
       });
     }
 
-    const preference = {
+    const preference: Record<string, unknown> = {
       items: mpItems,
+      ...(discount_amount > 0 ? { coupon_amount: Number(discount_amount) } : {}),
       payer: {
         name: customer?.name ?? "",
         email: customer?.email ?? "cliente@plantasdecamila.cl",

@@ -3,10 +3,10 @@ import { motion } from "framer-motion";
 import { Truck, HandHeart, MapPin, Clock } from "lucide-react";
 
 const features = [
-{ icon: HandHeart, title: "Calidad y dedicación", desc: "Cada planta es transportada con cuidado y amor" },
+{ icon: HandHeart, title: "Atención personalizada", desc: "Te asesoramos para que encuentres tu compañera verde ideal" },
 { icon: MapPin, title: "Región Metropolitana", desc: "Despacho local en tú comuna y alrededores" },
 { icon: Clock, title: "Retiro en tienda", desc: "Ven a conocernos y elige tus favoritas" },
-{ icon: Truck, title: "Despacho seguro", desc: "Empaque especializado para plantas vivas" }];
+{ icon: Truck, title: "Despacho seguro", desc: "Cada planta es transportada con cuidado y amor" }];
 
 
 export default function DeliveryBanner() {

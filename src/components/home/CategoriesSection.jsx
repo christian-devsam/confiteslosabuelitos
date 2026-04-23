@@ -6,18 +6,18 @@ import { ArrowUpRight } from "lucide-react";
 const categories = [
   {
     key: "planta",
-    title: "Plantas Ornamentales",
+    title: "Veriedad en Plantas",
     description: "Especies seleccionadas para embellecer cada rincón de tu hogar",
   },
   {
     key: "macetero",
     title: "Maceteros Decorativos",
-    description: "Cerámica artesanal y diseños únicos para exhibir tu verde",
+    description: "Maceteros únicos para exhibir tu rincón verde",
   },
   {
     key: "tierra",
-    title: "Tierra de Hojas",
-    description: "Sustrato premium para el crecimiento óptimo de tus plantas",
+    title: "Sustrato y Vitaminas",
+    description: "Sustrato y Vitaminas para el crecimiento óptimo de tus plantas",
   },
 ];
 

@@ -37,6 +37,8 @@ const EMPTY_FORM = {
   pet_friendly: false,
   arboles_frutales: false,
   decoracion: false,
+  on_sale: false,
+  original_price: "",
 };
 
 const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };
@@ -140,6 +142,36 @@ function ProductForm({ form, setForm, onSubmit, submitting, onClose, isEdit }) {
         <div className="space-y-2">
           <Label className="font-body text-sm">Stock</Label>
           <Input type="number" min="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="font-body" placeholder="0" />
+        </div>
+
+        {/* Oferta */}
+        <div className="space-y-2 md:col-span-2">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, on_sale: !prev.on_sale, original_price: prev.on_sale ? "" : prev.original_price }))}
+              className={`px-3 py-1.5 rounded-full text-xs font-body font-medium border-2 transition-all ${
+                form.on_sale
+                  ? "border-red-400 bg-red-50 text-red-600"
+                  : "border-border text-muted-foreground hover:border-red-300"
+              }`}
+            >
+              🏷️ En oferta
+            </button>
+            {form.on_sale && (
+              <div className="flex items-center gap-2 flex-1">
+                <Label className="font-body text-xs text-muted-foreground shrink-0">Precio original:</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.original_price}
+                  onChange={(e) => setForm({ ...form, original_price: e.target.value })}
+                  className="font-body text-sm h-8"
+                  placeholder="Precio antes del descuento"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -365,6 +397,8 @@ export default function AdminProducts() {
       pet_friendly: product.pet_friendly || false,
       arboles_frutales: product.arboles_frutales || false,
       decoracion: product.decoracion || false,
+      on_sale: product.on_sale || false,
+      original_price: product.original_price?.toString() || "",
     });
     setDialogOpen(true);
   };
@@ -391,6 +425,8 @@ export default function AdminProducts() {
       pet_friendly: form.pet_friendly,
       arboles_frutales: form.arboles_frutales,
       decoracion: form.decoracion,
+      on_sale: form.on_sale,
+      original_price: form.original_price ? Number(form.original_price) : null,
     };
 
     let error;

@@ -1,12 +1,11 @@
 import React from "react";
-import { Home, Sun, Leaf, Heart } from "lucide-react";
+import { Home, Sun, Leaf, Apple } from "lucide-react";
 
 const FILTERS = [
   {
     key: "indoor",
     label: "Interior",
     icon: Home,
-    color: "text-teal-600",
     activeBg: "bg-teal-50 border-teal-400 text-teal-700",
     inactiveBg: "border-border text-muted-foreground hover:border-teal-300 hover:text-teal-600",
   },
@@ -14,25 +13,22 @@ const FILTERS = [
     key: "outdoor",
     label: "Exterior",
     icon: Sun,
-    color: "text-amber-500",
     activeBg: "bg-amber-50 border-amber-400 text-amber-700",
     inactiveBg: "border-border text-muted-foreground hover:border-amber-300 hover:text-amber-600",
+  },
+  {
+    key: "arboles_frutales",
+    label: "Árboles Frutales",
+    icon: Apple,
+    activeBg: "bg-green-50 border-green-500 text-green-700",
+    inactiveBg: "border-border text-muted-foreground hover:border-green-400 hover:text-green-600",
   },
   {
     key: "low_maintenance",
     label: "Bajo Mantenimiento",
     icon: Leaf,
-    color: "text-green-600",
-    activeBg: "bg-green-50 border-green-400 text-green-700",
-    inactiveBg: "border-border text-muted-foreground hover:border-green-300 hover:text-green-600",
-  },
-  {
-    key: "pet_friendly",
-    label: "Pet Friendly",
-    icon: Heart,
-    color: "text-pink-500",
-    activeBg: "bg-pink-50 border-pink-400 text-pink-700",
-    inactiveBg: "border-border text-muted-foreground hover:border-pink-300 hover:text-pink-600",
+    activeBg: "bg-emerald-50 border-emerald-400 text-emerald-700",
+    inactiveBg: "border-border text-muted-foreground hover:border-emerald-300 hover:text-emerald-600",
   },
 ];
 
