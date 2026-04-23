@@ -5,13 +5,13 @@ import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   ArrowLeft, ShoppingBag, Sun, Droplets, Ruler,
-  Minus, Plus, MessageCircle, CalendarClock, AlertCircle
+  Minus, Plus, MessageCircle, CalendarClock, AlertCircle, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCart } from "../components/layout/AppLayout";
 
-const LIGHT_LABELS    = { sol_directo: "Sol directo", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
+const LIGHT_LABELS    = { sol_directo: "Sol directo", luz_directa: "Luz directa", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
 const WATER_LABELS    = { frecuente: "Riego frecuente", moderado: "Riego moderado", bajo: "Riego bajo" };
 const SIZE_LABELS     = { pequeño: "Pequeño", mediano: "Mediano", grande: "Grande" };
 const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };
@@ -20,8 +20,9 @@ const WHATSAPP_URL    = "https://api.whatsapp.com/send/?phone=56931495038";
 export default function ProductDetail() {
   const { id: productId } = useParams();
   const { addToCart } = useCart();
-  const [qty, setQty]     = useState(1);
-  const [added, setAdded] = useState(false);
+  const [qty, setQty]           = useState(1);
+  const [added, setAdded]       = useState(false);
+  const [selectedImg, setSelectedImg] = useState(0);
 
   const { data: product, isLoading } = useQuery({
     queryKey: ["product", productId],
@@ -38,6 +39,12 @@ export default function ProductDetail() {
   });
 
   const sinStock = typeof product?.stock === "number" && product.stock <= 0;
+  const maxQty   = typeof product?.stock === "number" && product.stock > 0 ? product.stock : 99;
+  const images   = product?.images?.length
+    ? product.images
+    : product?.image_url
+    ? [product.image_url]
+    : [];
 
   const handleAdd = () => {
     if (product && !sinStock) {
@@ -88,28 +95,70 @@ export default function ProductDetail() {
       </Link>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
-        {/* Imagen */}
+        {/* Galería de imágenes */}
         <motion.div
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="relative overflow-hidden rounded-lg aspect-[4/5] bg-muted"
+          className="space-y-3"
         >
-          {product.image_url ? (
-            <img
-              src={product.image_url}
-              alt={product.name}
-              className={`w-full h-full object-cover ${sinStock ? "opacity-60 grayscale" : ""}`}
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <ShoppingBag className="w-16 h-16 text-muted-foreground/20" />
-            </div>
-          )}
-          {sinStock && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="bg-foreground/80 text-white font-mono text-sm font-semibold px-5 py-2 rounded-full tracking-widest uppercase">
-                Agotado
-              </span>
+          {/* Imagen principal */}
+          <div className="relative overflow-hidden rounded-lg aspect-[4/5] bg-muted">
+            {images.length > 0 ? (
+              <img
+                src={images[selectedImg]}
+                alt={product.name}
+                className={`w-full h-full object-cover transition-opacity duration-300 ${sinStock ? "opacity-60 grayscale" : ""}`}
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                <ShoppingBag className="w-16 h-16 text-muted-foreground/20" />
+              </div>
+            )}
+
+            {sinStock && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="bg-foreground/80 text-white font-mono text-sm font-semibold px-5 py-2 rounded-full tracking-widest uppercase">
+                  Agotado
+                </span>
+              </div>
+            )}
+
+            {/* Flechas de navegación si hay más de una imagen */}
+            {images.length > 1 && (
+              <>
+                <button
+                  onClick={() => setSelectedImg((i) => (i - 1 + images.length) % images.length)}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white rounded-full p-1.5 shadow transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setSelectedImg((i) => (i + 1) % images.length)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white rounded-full p-1.5 shadow transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <span className="absolute bottom-2 right-3 bg-black/50 text-white text-xs font-mono rounded-full px-2 py-0.5">
+                  {selectedImg + 1}/{images.length}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Thumbnails */}
+          {images.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {images.map((url, i) => (
+                <button
+                  key={i}
+                  onClick={() => setSelectedImg(i)}
+                  className={`shrink-0 w-16 h-16 rounded-md overflow-hidden border-2 transition-all ${
+                    selectedImg === i ? "border-primary" : "border-transparent opacity-60 hover:opacity-100"
+                  }`}
+                >
+                  <img src={url} alt={`Vista ${i + 1}`} className="w-full h-full object-cover" />
+                </button>
+              ))}
             </div>
           )}
         </motion.div>
@@ -180,7 +229,13 @@ export default function ProductDetail() {
                 <Minus className="w-4 h-4" />
               </Button>
               <span className="w-12 text-center font-mono text-sm">{qty}</span>
-              <Button variant="ghost" size="icon" onClick={() => setQty(qty + 1)} className="h-10 w-10">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setQty(Math.min(maxQty, qty + 1))}
+                disabled={qty >= maxQty}
+                className="h-10 w-10"
+              >
                 <Plus className="w-4 h-4" />
               </Button>
             </div>
@@ -203,6 +258,12 @@ export default function ProductDetail() {
               </Button>
             )}
           </div>
+
+          {!sinStock && typeof product.stock === "number" && product.stock <= 5 && (
+            <p className="mt-2 font-body text-xs text-amber-700">
+              ¡Solo quedan {product.stock} unidades!
+            </p>
+          )}
 
           {/* Aviso encargo */}
           {sinStock && (

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCart } from "../layout/AppLayout";
 
-const LIGHT_LABELS  = { sol_directo: "Sol directo", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
+const LIGHT_LABELS  = { sol_directo: "Sol directo", luz_directa: "Luz directa", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
 const WATER_LABELS  = { frecuente: "Riego frecuente", moderado: "Riego moderado", bajo: "Riego bajo" };
 const SIZE_LABELS   = { pequeño: "Pequeño", mediano: "Mediano", grande: "Grande" };
 const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };

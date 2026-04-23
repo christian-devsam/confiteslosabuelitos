@@ -4,8 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/AuthContext";
 import { motion } from "framer-motion";
 import {
-  Plus, Pencil, Trash2, X, Star, StarOff, LogIn, Package,
-  Upload, Link as LinkIcon
+  Plus, Pencil, Trash2, X, Star, LogIn, Package, Upload
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +25,7 @@ const EMPTY_FORM = {
   description: "",
   price: "",
   category: "planta",
-  image_url: "",
+  images: [],
   care_light: "",
   care_water: "",
   size: "",
@@ -36,6 +35,8 @@ const EMPTY_FORM = {
   outdoor: false,
   low_maintenance: false,
   pet_friendly: false,
+  arboles_frutales: false,
+  decoracion: false,
 };
 
 const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };
@@ -89,21 +90,31 @@ function ProductForm({ form, setForm, onSubmit, submitting, onClose, isEdit }) {
   const { toast } = useToast();
 
   const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
     setUploadingImage(true);
-    const ext = file.name.split(".").pop();
-    const filename = `${Date.now()}.${ext}`;
-    const { data, error } = await supabase.storage
-      .from("productos")
-      .upload(filename, file, { upsert: true });
-    if (error) {
-      toast({ title: "Error al subir imagen", description: error.message, variant: "destructive" });
-    } else {
+    const newUrls = [];
+    for (const file of files) {
+      const ext = file.name.split(".").pop();
+      const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { data, error } = await supabase.storage
+        .from("productos")
+        .upload(filename, file, { upsert: true });
+      if (error) {
+        toast({ title: "Error al subir imagen", description: error.message, variant: "destructive" });
+        continue;
+      }
       const { data: { publicUrl } } = supabase.storage.from("productos").getPublicUrl(data.path);
-      setForm((prev) => ({ ...prev, image_url: publicUrl }));
+      newUrls.push(publicUrl);
+    }
+    if (newUrls.length) {
+      setForm((prev) => ({ ...prev, images: [...prev.images, ...newUrls] }));
     }
     setUploadingImage(false);
+  };
+
+  const removeImage = (idx) => {
+    setForm((prev) => ({ ...prev, images: prev.images.filter((_, i) => i !== idx) }));
   };
 
   const toggle = (field) => setForm((prev) => ({ ...prev, [field]: !prev[field] }));
@@ -163,6 +174,7 @@ function ProductForm({ form, setForm, onSubmit, submitting, onClose, isEdit }) {
                 <SelectTrigger className="font-body text-sm"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="sol_directo">Sol directo</SelectItem>
+                  <SelectItem value="luz_directa">Luz directa</SelectItem>
                   <SelectItem value="luz_indirecta">Luz indirecta</SelectItem>
                   <SelectItem value="sombra">Sombra</SelectItem>
                 </SelectContent>
@@ -183,31 +195,66 @@ function ProductForm({ form, setForm, onSubmit, submitting, onClose, isEdit }) {
           </>
         )}
 
-        {/* Imagen */}
-        <div className="space-y-2 md:col-span-2">
-          <Label className="font-body text-sm">Imagen del producto</Label>
-          <div className="flex gap-2">
-            <Input
-              value={form.image_url}
-              onChange={(e) => setForm({ ...form, image_url: e.target.value })}
-              className="font-body text-sm flex-1"
-              placeholder="https://... (pega URL) o sube un archivo"
-            />
+        {/* Imágenes múltiples */}
+        <div className="space-y-3 md:col-span-2">
+          <div className="flex items-center justify-between">
+            <Label className="font-body text-sm">Imágenes del producto</Label>
             <label className="relative cursor-pointer">
-              <Button type="button" variant="outline" size="icon" disabled={uploadingImage} asChild>
-                <span>
+              <Button type="button" variant="outline" size="sm" disabled={uploadingImage} asChild>
+                <span className="font-body text-xs">
                   {uploadingImage ? (
-                    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                    <span className="flex items-center gap-1.5">
+                      <div className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                      Subiendo...
+                    </span>
                   ) : (
-                    <Upload className="w-4 h-4" />
+                    <span className="flex items-center gap-1.5">
+                      <Upload className="w-3.5 h-3.5" />
+                      Subir imagen(es)
+                    </span>
                   )}
                 </span>
               </Button>
-              <input type="file" accept="image/*" className="absolute inset-0 opacity-0 cursor-pointer" onChange={handleImageUpload} />
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="absolute inset-0 opacity-0 cursor-pointer"
+                onChange={handleImageUpload}
+              />
             </label>
           </div>
-          {form.image_url && (
-            <img src={form.image_url} alt="Preview" className="w-24 h-24 object-cover rounded-lg border mt-1" />
+
+          {form.images.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {form.images.map((url, idx) => (
+                <div key={idx} className="relative group">
+                  <img
+                    src={url}
+                    alt={`Imagen ${idx + 1}`}
+                    className="w-20 h-20 object-cover rounded-lg border"
+                  />
+                  {idx === 0 && (
+                    <span className="absolute bottom-0 left-0 right-0 text-center bg-black/50 text-white text-[9px] font-mono rounded-b-lg py-0.5">
+                      principal
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => removeImage(idx)}
+                    className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {form.images.length === 0 && (
+            <p className="text-xs font-body text-muted-foreground">
+              La primera imagen que subas será la principal del producto.
+            </p>
           )}
         </div>
 
@@ -221,6 +268,8 @@ function ProductForm({ form, setForm, onSubmit, submitting, onClose, isEdit }) {
               { key: "outdoor", label: "Exterior" },
               { key: "low_maintenance", label: "Fácil cuidado" },
               { key: "pet_friendly", label: "Pet friendly" },
+              { key: "arboles_frutales", label: "Árbol frutal" },
+              { key: "decoracion", label: "Decoración" },
             ].map(({ key, label }) => (
               <button
                 key={key}
@@ -294,12 +343,17 @@ export default function AdminProducts() {
 
   const openEdit = (product) => {
     setEditingProduct(product);
+    const existingImages = product.images?.length
+      ? product.images
+      : product.image_url
+      ? [product.image_url]
+      : [];
     setForm({
       name: product.name || "",
       description: product.description || "",
       price: product.price?.toString() || "",
       category: product.category || "planta",
-      image_url: product.image_url || "",
+      images: existingImages,
       care_light: product.care_light || "",
       care_water: product.care_water || "",
       size: product.size || "",
@@ -309,6 +363,8 @@ export default function AdminProducts() {
       outdoor: product.outdoor || false,
       low_maintenance: product.low_maintenance || false,
       pet_friendly: product.pet_friendly || false,
+      arboles_frutales: product.arboles_frutales || false,
+      decoracion: product.decoracion || false,
     });
     setDialogOpen(true);
   };
@@ -322,7 +378,8 @@ export default function AdminProducts() {
       description: form.description || null,
       price: form.price ? Number(form.price) : null,
       category: form.category,
-      image_url: form.image_url || null,
+      images: form.images,
+      image_url: form.images[0] || null,
       care_light: form.care_light || null,
       care_water: form.care_water || null,
       size: form.size || null,
@@ -332,6 +389,8 @@ export default function AdminProducts() {
       outdoor: form.outdoor,
       low_maintenance: form.low_maintenance,
       pet_friendly: form.pet_friendly,
+      arboles_frutales: form.arboles_frutales,
+      decoracion: form.decoracion,
     };
 
     let error;
@@ -358,6 +417,8 @@ export default function AdminProducts() {
   }
 
   if (!isAuthenticated) return <LoginForm />;
+
+  const getThumb = (p) => p.images?.[0] || p.image_url || null;
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
@@ -408,12 +469,17 @@ export default function AdminProducts() {
           {products.map((product) => (
             <div key={product.id} className="group relative border rounded-xl overflow-hidden bg-card">
               <div className="aspect-[4/5] bg-muted overflow-hidden">
-                {product.image_url ? (
-                  <img src={product.image_url} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                {getThumb(product) ? (
+                  <img src={getThumb(product)} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
                     <Package className="w-10 h-10 text-muted-foreground/20" />
                   </div>
+                )}
+                {product.images?.length > 1 && (
+                  <span className="absolute top-2 left-2 bg-black/50 text-white text-[10px] font-mono rounded-full px-1.5 py-0.5">
+                    {product.images.length} fotos
+                  </span>
                 )}
               </div>
               <div className="p-3">

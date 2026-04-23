@@ -152,8 +152,13 @@ export default function Cart() {
         return;
       }
 
-      // Abrir MercadoPago Checkout Pro con la preferencia dinámica
-      window.open(mpData.init_point, "_blank");
+      // En móvil window.open queda bloqueado — redirigir en la misma pestaña
+      const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+      if (isMobile) {
+        window.location.href = mpData.init_point;
+      } else {
+        window.open(mpData.init_point, "_blank");
+      }
     } catch (err) {
       console.error("Error MercadoPago:", err);
       toast({
@@ -226,8 +231,8 @@ export default function Cart() {
                   className="flex gap-4 p-4 border rounded-lg bg-card"
                 >
                   <div className="w-20 h-20 rounded-md overflow-hidden bg-muted shrink-0">
-                    {item.image_url && (
-                      <img src={item.image_url} alt={item.product_name} className="w-full h-full object-cover" />
+                    {(item.image_url || item.images?.[0]) && (
+                      <img src={item.images?.[0] || item.image_url} alt={item.product_name} className="w-full h-full object-cover" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
