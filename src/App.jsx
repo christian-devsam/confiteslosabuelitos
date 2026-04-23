@@ -13,6 +13,7 @@ import Cart from './pages/Cart';
 import About from './pages/About';
 import AdminOrders from './pages/AdminOrders';
 import AdminProducts from './pages/AdminProducts';
+import AdminDiscounts from './pages/AdminDiscounts';
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
               <Route path="/nosotros" element={<About />} />
               <Route path="/admin/pedidos" element={<AdminOrders />} />
               <Route path="/admin/productos" element={<AdminProducts />} />
+              <Route path="/admin/cupones" element={<AdminDiscounts />} />
             </Route>
             <Route path="*" element={<PageNotFound />} />
           </Routes>

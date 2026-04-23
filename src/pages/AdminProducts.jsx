@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/AuthContext";
 import { motion } from "framer-motion";
 import {
-  Plus, Pencil, Trash2, X, Star, LogIn, Package, Upload
+  Plus, Pencil, Trash2, X, Star, LogIn, Package, Upload, Tag
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -468,6 +468,12 @@ export default function AdminProducts() {
             <Button variant="outline" className="font-body text-sm">
               <Package className="w-4 h-4 mr-2" />
               Pedidos
+            </Button>
+          </Link>
+          <Link to="/admin/cupones">
+            <Button variant="outline" className="font-body text-sm">
+              <Tag className="w-4 h-4 mr-2" />
+              Cupones
             </Button>
           </Link>
           <Button onClick={openCreate} className="bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm">
