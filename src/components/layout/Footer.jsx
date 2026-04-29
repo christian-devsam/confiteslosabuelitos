@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { MapPin, Phone, Clock, MessageCircle } from "lucide-react";
 
 const LOGO_URL = "https://media.base44.com/images/public/69c531a8a8f92221f2f70354/d04e0fadc_logo.jpg";
-const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56931495038";
+const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56951955235";
 
 export default function Footer() {
   return (
