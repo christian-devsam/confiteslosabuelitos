@@ -30,6 +30,12 @@ import {
 const CLP = (n) => `$${Number(n ?? 0).toLocaleString("es-CL")}`;
 const mesActual = () => format(startOfMonth(new Date()), "yyyy-MM-dd");
 const mesPretty = (d) => format(new Date(d + "-02"), "MMMM yyyy", { locale: es });
+// Primer día del mes siguiente: evita usar día 31 en meses de 28/29/30 días
+const primerDiaSigMes = (mes) => {
+  const d = new Date(mes + "-01T12:00:00");
+  d.setMonth(d.getMonth() + 1);
+  return format(d, "yyyy-MM-dd");
+};
 
 const CATEGORIAS_FIJOS = [
   { value: "arriendo", label: "Arriendo" },
@@ -236,14 +242,12 @@ function TabViajes() {
     queryKey: ["viajes", mes],
     queryFn: async () => {
       const desde = `${mes}-01`;
-      const hasta = format(new Date(mes + "-01T12:00:00"), "yyyy-MM") === mes
-        ? `${mes}-31`
-        : `${mes}-28`;
+      const hasta = primerDiaSigMes(mes);
       const { data, error } = await supabase
         .from("viajes")
         .select(`*, vehiculo:vehiculos(nombre, consumo_lt_por_100km), ruta:rutas(nombre, distancia_km, costo_peaje), gastos:gastos_viaje(id, categoria, descripcion, monto)`)
         .gte("fecha", desde)
-        .lte("fecha", hasta)
+        .lt("fecha", hasta)
         .order("fecha", { ascending: false });
       if (error) throw error;
       return data;
@@ -530,7 +534,7 @@ function TabCostosFijos() {
         .from("costos_fijos")
         .select("*")
         .gte("mes", `${mes}-01`)
-        .lte("mes", `${mes}-31`)
+        .lt("mes", primerDiaSigMes(mes))
         .order("categoria");
       if (error) throw error;
       return data;
@@ -701,7 +705,7 @@ function TabCostosPlanta() {
         .from("plant_costs")
         .select("*, producto:products(name, price)")
         .gte("mes", `${mes}-01`)
-        .lte("mes", `${mes}-31`)
+        .lt("mes", primerDiaSigMes(mes))
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -885,7 +889,7 @@ function TabLiquidez() {
         .from("v_costo_liquidez")
         .select("*")
         .gte("mes", `${mes}-01`)
-        .lte("mes", `${mes}-31`);
+        .lt("mes", primerDiaSigMes(mes));
       if (error) throw error;
       return data;
     },
