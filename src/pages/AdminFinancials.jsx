@@ -8,7 +8,7 @@ import { es } from "date-fns/locale";
 import {
   Car, DollarSign, Leaf, TrendingUp, LogIn, Plus, Trash2,
   ChevronRight, Package, Tag, Fuel, Utensils, AlertTriangle,
-  BarChart2, ArrowRight,
+  BarChart2, ArrowRight, Settings,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -91,6 +91,101 @@ function LoginForm() {
           {loading ? "Entrando..." : "Entrar"}
         </Button>
       </form>
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────
+// Gestor de vehículos (inline dentro del tab Viajes)
+// ──────────────────────────────────────────────────────────
+function GestorVehiculos({ vehiculos, onCreated }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ nombre: "", patente: "", consumo_lt_por_100km: "8.5" });
+
+  const crear = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("vehiculos").insert({
+        nombre: form.nombre,
+        patente: form.patente || null,
+        consumo_lt_por_100km: parseFloat(form.consumo_lt_por_100km) || 8.5,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["vehiculos"] });
+      setForm({ nombre: "", patente: "", consumo_lt_por_100km: "8.5" });
+      onCreated?.();
+    },
+  });
+
+  const eliminar = useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from("vehiculos").update({ activo: false }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["vehiculos"] }),
+  });
+
+  return (
+    <div className="rounded-xl border border-dashed border-green-300 bg-green-50/50 p-4">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 w-full text-left font-body text-sm text-green-800 font-medium"
+      >
+        <Settings className="w-4 h-4" />
+        Mis vehículos ({vehiculos.length})
+        <span className="ml-auto text-xs text-muted-foreground">{open ? "▲ cerrar" : "▼ ver"}</span>
+      </button>
+
+      {open && (
+        <div className="mt-4 space-y-3">
+          {/* Lista de vehículos existentes */}
+          {vehiculos.length === 0 ? (
+            <p className="text-xs text-muted-foreground font-body text-center py-2">Sin vehículos. Agrega uno abajo.</p>
+          ) : (
+            <div className="space-y-2">
+              {vehiculos.map((v) => (
+                <div key={v.id} className="flex items-center justify-between bg-white rounded-lg px-3 py-2 border text-sm font-body">
+                  <div>
+                    <span className="font-medium">{v.nombre}</span>
+                    {v.patente && <span className="ml-2 text-xs text-muted-foreground">{v.patente}</span>}
+                    <span className="ml-2 text-xs text-muted-foreground">{v.consumo_lt_por_100km} lt/100km</span>
+                  </div>
+                  <button onClick={() => eliminar.mutate(v.id)} className="text-muted-foreground hover:text-destructive transition-colors ml-3">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Formulario nuevo vehículo */}
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t">
+            <div className="space-y-1 col-span-3 sm:col-span-1">
+              <Label className="font-body text-xs">Nombre</Label>
+              <Input placeholder="ej: Suzuki Swift" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Patente (opcional)</Label>
+              <Input placeholder="ABCD12" value={form.patente} onChange={(e) => setForm({ ...form, patente: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Consumo (lt/100km)</Label>
+              <Input type="number" step="0.1" value={form.consumo_lt_por_100km} onChange={(e) => setForm({ ...form, consumo_lt_por_100km: e.target.value })} className="h-8 text-sm" />
+            </div>
+          </div>
+          <Button
+            onClick={() => crear.mutate()}
+            disabled={!form.nombre || crear.isPending}
+            size="sm"
+            className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body text-xs"
+          >
+            <Plus className="w-3.5 h-3.5 mr-1" />
+            {crear.isPending ? "Guardando..." : "Agregar vehículo"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -233,6 +328,9 @@ function TabViajes() {
 
   return (
     <div className="space-y-6">
+      {/* Gestor de vehículos */}
+      <GestorVehiculos vehiculos={vehiculos} onCreated={() => setOpenNuevo(true)} />
+
       {/* Header del tab */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
