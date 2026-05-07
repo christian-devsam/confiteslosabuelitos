@@ -706,7 +706,7 @@ function TabCostosPlanta() {
   const [openNuevo, setOpenNuevo] = useState(false);
   const [form, setForm] = useState({
     product_id: "", costo_adquisicion: "", costo_maceta: "", costo_tierra: "",
-    costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5", notas: "",
+    costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5",
   });
 
   const { data: products = [] } = useQuery({
@@ -743,7 +743,6 @@ function TabCostosPlanta() {
         costo_fertilizante:      parseFloat(form.costo_fertilizante) || 0,
         costo_mano_obra_directo: parseFloat(form.costo_mano_obra_directo) || 0,
         merma_porcentaje:        parseFloat(form.merma_porcentaje) || 5,
-        notas: form.notas || null,
       };
       // Intentar insert; si ya existe el par (product_id, mes) hacer update
       const { error: insertError } = await supabase.from("plant_costs").insert(payload);
@@ -765,7 +764,7 @@ function TabCostosPlanta() {
       qc.invalidateQueries({ queryKey: ["plant_costs"] });
       qc.invalidateQueries({ queryKey: ["liquidez"] });
       setOpenNuevo(false);
-      setForm({ product_id: "", costo_adquisicion: "", costo_maceta: "", costo_tierra: "", costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5", notas: "" });
+      setForm({ product_id: "", costo_adquisicion: "", costo_maceta: "", costo_tierra: "", costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5" });
     },
   });
 
@@ -839,11 +838,6 @@ function TabCostosPlanta() {
                     <Label className="font-body text-xs">Mano de obra directa ($)</Label>
                     <Input type="number" placeholder="0" value={form.costo_mano_obra_directo} onChange={(e) => setForm({ ...form, costo_mano_obra_directo: e.target.value })} />
                   </div>
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="font-body text-xs">Notas</Label>
-                  <Input placeholder="ej: compra en vivero Don Pedro, lote mayo" value={form.notas} onChange={(e) => setForm({ ...form, notas: e.target.value })} />
                 </div>
 
                 {form.costo_adquisicion && (
