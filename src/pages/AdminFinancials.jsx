@@ -413,6 +413,16 @@ function TabViajes() {
                   </div>
                 )}
 
+                {crearViaje.isError && (
+                  <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm font-body flex gap-2 items-start">
+                    <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-red-700">Error al guardar</p>
+                      <p className="text-red-600 text-xs mt-0.5">{crearViaje.error?.message ?? "Verifica que la migración SQL fue ejecutada en Supabase."}</p>
+                    </div>
+                  </div>
+                )}
+
                 <Button onClick={() => crearViaje.mutate()} disabled={crearViaje.isPending || !form.fecha} className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body">
                   {crearViaje.isPending ? "Guardando..." : "Guardar viaje"}
                 </Button>
@@ -612,6 +622,16 @@ function TabCostosFijos() {
                   <Label className="font-body text-xs">Monto ($)</Label>
                   <Input type="number" placeholder="ej: 250000" value={form.monto} onChange={(e) => setForm({ ...form, monto: e.target.value })} />
                 </div>
+                {crear.isError && (
+                  <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm font-body flex gap-2 items-start">
+                    <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-red-700">Error al guardar</p>
+                      <p className="text-red-600 text-xs mt-0.5">{crear.error?.message ?? "Verifica que la migración SQL fue ejecutada en Supabase."}</p>
+                    </div>
+                  </div>
+                )}
+
                 <Button onClick={() => crear.mutate()} disabled={!form.monto || crear.isPending} className="w-full bg-primary text-primary-foreground font-body">
                   {crear.isPending ? "Guardando..." : "Guardar"}
                 </Button>
@@ -725,8 +745,21 @@ function TabCostosPlanta() {
         merma_porcentaje:        parseFloat(form.merma_porcentaje) || 5,
         notas: form.notas || null,
       };
-      const { error } = await supabase.from("plant_costs").upsert(payload, { onConflict: "product_id,mes" });
-      if (error) throw error;
+      // Intentar insert; si ya existe el par (product_id, mes) hacer update
+      const { error: insertError } = await supabase.from("plant_costs").insert(payload);
+      if (insertError) {
+        // Código 23505 = unique_violation → actualizar el registro existente
+        if (insertError.code === "23505") {
+          const { error: updateError } = await supabase
+            .from("plant_costs")
+            .update(payload)
+            .eq("product_id", payload.product_id)
+            .eq("mes", payload.mes);
+          if (updateError) throw updateError;
+        } else {
+          throw insertError;
+        }
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["plant_costs"] });
@@ -820,7 +853,17 @@ function TabCostosPlanta() {
                   </div>
                 )}
 
-                <Button onClick={() => guardar.mutate()} disabled={!form.product_id || !form.costo_adquisicion || guardar.isPending} className="w-full bg-primary text-primary-foreground font-body">
+                {guardar.isError && (
+                  <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm font-body flex gap-2 items-start">
+                    <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-red-700">Error al guardar</p>
+                      <p className="text-red-600 text-xs mt-0.5">{guardar.error?.message ?? "Error desconocido. Verifica que la migración SQL fue ejecutada en Supabase."}</p>
+                    </div>
+                  </div>
+                )}
+
+                <Button onClick={() => guardar.mutate()} disabled={!form.product_id || guardar.isPending} className="w-full bg-primary text-primary-foreground font-body">
                   {guardar.isPending ? "Guardando..." : "Guardar costos"}
                 </Button>
               </div>
