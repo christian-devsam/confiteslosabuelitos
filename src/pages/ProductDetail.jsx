@@ -1,76 +1,63 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { supabase } from "@/api/supabaseClient";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowLeft, ShoppingBag, Sun, Droplets, Ruler,
-  Minus, Plus, MessageCircle, CalendarClock, AlertCircle, ChevronLeft, ChevronRight
+  ArrowLeft, ShoppingBag, Minus, Plus, MessageCircle, ChevronLeft, ChevronRight, AlertTriangle, Package, Store, Truck,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useCart } from "../components/layout/AppLayout";
-
-const LIGHT_LABELS    = { sol_directo: "Sol directo", luz_directa: "Luz directa", luz_indirecta: "Luz indirecta", sombra: "Sombra" };
-const WATER_LABELS    = { frecuente: "Riego frecuente", moderado: "Riego moderado", bajo: "Riego bajo" };
-const SIZE_LABELS     = { pequeño: "Pequeño", mediano: "Mediano", grande: "Grande" };
-const CATEGORY_LABELS = { planta: "Planta", macetero: "Macetero", tierra: "Tierra" };
-const WHATSAPP_URL    = "https://api.whatsapp.com/send/?phone=56931495038";
+import ProductImage from "../components/products/ProductImage";
+import ProductCard, { discountPct, isSoldOut } from "../components/products/ProductCard";
+import { useCategories } from "@/lib/useCategories";
+import { CLP, PRODUCT_TAGS, SITE, productImages, whatsappLink } from "@/lib/siteConfig";
 
 export default function ProductDetail() {
-  const { id: productId } = useParams();
+  const { id } = useParams();
   const { addToCart } = useCart();
-  const [qty, setQty]           = useState(1);
-  const [added, setAdded]       = useState(false);
+  const { bySlug } = useCategories();
+  const [qty, setQty] = useState(1);
   const [selectedImg, setSelectedImg] = useState(0);
 
+  useEffect(() => {
+    setQty(1);
+    setSelectedImg(0);
+  }, [id]);
+
   const { data: product, isLoading } = useQuery({
-    queryKey: ["product", productId],
+    queryKey: ["product", id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("products").select("*").eq("id", id).eq("active", true).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!id,
+  });
+
+  const { data: related = [] } = useQuery({
+    queryKey: ["related", product?.category, id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
         .select("*")
-        .eq("id", productId)
-        .single();
+        .eq("active", true)
+        .eq("category", product.category)
+        .neq("id", id)
+        .limit(4);
       if (error) throw error;
       return data;
     },
-    enabled: !!productId,
+    enabled: !!product?.category,
   });
-
-  const sinStock = typeof product?.stock === "number" && product.stock <= 0;
-  const maxQty   = typeof product?.stock === "number" && product.stock > 0 ? product.stock : 99;
-  const images   = product?.images?.length
-    ? product.images
-    : product?.image_url
-    ? [product.image_url]
-    : [];
-
-  const handleAdd = () => {
-    if (product && !sinStock) {
-      addToCart(product, qty);
-      setAdded(true);
-      setTimeout(() => setAdded(false), 2000);
-    }
-  };
-
-  const handleEncargo = () => {
-    const msg = encodeURIComponent(
-      `Hola Camila! 🌿 Quiero encargar:\n\n*${product.name}* x${qty} unidad${qty > 1 ? "es" : ""} — $${product.price?.toLocaleString("es-CL")} CLP c/u\n\n¿Está disponible el próximo martes?`
-    );
-    window.open(`${WHATSAPP_URL}&text=${msg}`, "_blank");
-  };
 
   if (isLoading) {
     return (
-      <div className="max-w-7xl mx-auto px-6 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-          <div className="aspect-[4/5] bg-muted rounded-lg animate-pulse" />
-          <div className="space-y-4">
-            <div className="h-6 bg-muted rounded w-1/3" />
-            <div className="h-10 bg-muted rounded w-2/3" />
-            <div className="h-20 bg-muted rounded w-full" />
-          </div>
+      <div className="max-w-7xl mx-auto px-6 py-12 grid md:grid-cols-2 gap-12">
+        <div className="aspect-square bg-muted rounded-3xl animate-pulse" />
+        <div className="space-y-4">
+          <div className="h-6 bg-muted rounded w-1/3" />
+          <div className="h-12 bg-muted rounded w-2/3" />
+          <div className="h-24 bg-muted rounded w-full" />
         </div>
       </div>
     );
@@ -78,83 +65,78 @@ export default function ProductDetail() {
 
   if (!product) {
     return (
-      <div className="max-w-7xl mx-auto px-6 py-24 text-center">
-        <p className="font-body text-muted-foreground text-lg">Producto no encontrado</p>
-        <Link to="/catalogo">
-          <Button variant="outline" className="mt-4">Volver al catálogo</Button>
+      <div className="max-w-xl mx-auto px-6 py-24 text-center">
+        <span className="text-6xl block mb-4">🍬❓</span>
+        <h1 className="font-heading text-3xl font-bold mb-2">Este dulce ya no está</h1>
+        <p className="font-body text-muted-foreground mb-6">Puede que se haya agotado o ya no esté en nuestra vitrina.</p>
+        <Link to="/catalogo" className="inline-flex bg-primary text-white font-heading px-6 h-12 items-center rounded-full sticker sticker-hover">
+          Ver catálogo
         </Link>
       </div>
     );
   }
 
+  const category = bySlug[product.category];
+  const images = productImages(product);
+  const soldOut = isSoldOut(product);
+  const pct = discountPct(product);
+  const maxQty = typeof product.stock === "number" && product.stock > 0 ? product.stock : 99;
+  const tags = PRODUCT_TAGS.filter((t) => product[t.key]);
+
+  const encargo = () =>
+    window.open(
+      whatsappLink(`¡Hola Los Abuelitos! 🍬 Quiero encargar:\n\n*${product.name}* x${qty} — ${CLP(product.price)} c/u\n\n¿Cuándo lo tendrán disponible?`),
+      "_blank"
+    );
+
   return (
-    <div className="max-w-7xl mx-auto px-6 py-12">
-      <Link to="/catalogo" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground font-body text-sm mb-8 transition-colors">
-        <ArrowLeft className="w-4 h-4" />
-        Volver al catálogo
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
+      <Link to={category ? `/catalogo?categoria=${category.slug}` : "/catalogo"} className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground font-heading text-sm mb-8">
+        <ArrowLeft className="w-4 h-4" /> Volver {category ? `a ${category.name}` : "al catálogo"}
       </Link>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
-        {/* Galería de imágenes */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="space-y-3"
-        >
-          {/* Imagen principal */}
-          <div className="relative overflow-hidden rounded-lg aspect-[4/5] bg-muted">
-            {images.length > 0 ? (
-              <img
-                src={images[selectedImg]}
-                alt={product.name}
-                className={`w-full h-full object-cover transition-opacity duration-300 ${sinStock ? "opacity-60 grayscale" : ""}`}
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <ShoppingBag className="w-16 h-16 text-muted-foreground/20" />
-              </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-10 lg:gap-16">
+        {/* Galería */}
+        <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="space-y-3">
+          <div className="relative overflow-hidden rounded-3xl aspect-square bg-muted sticker">
+            <AnimatePresence mode="wait">
+              <motion.div key={selectedImg} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="w-full h-full">
+                <ProductImage
+                  src={images[selectedImg]}
+                  alt={product.name}
+                  category={category}
+                  imgClassName={soldOut ? "grayscale opacity-60" : ""}
+                />
+              </motion.div>
+            </AnimatePresence>
+            {pct && (
+              <span className="absolute top-4 left-4 bg-primary text-white font-heading font-bold text-lg rounded-full px-4 py-1 border-2 border-foreground -rotate-6">
+                -{pct}%
+              </span>
             )}
-
-            {sinStock && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="bg-foreground/80 text-white font-mono text-sm font-semibold px-5 py-2 rounded-full tracking-widest uppercase">
-                  Agotado
-                </span>
-              </div>
+            {soldOut && (
+              <span className="absolute inset-0 m-auto h-fit w-fit bg-foreground text-white font-heading text-lg px-6 py-2 rounded-full -rotate-6">
+                Agotado
+              </span>
             )}
-
-            {/* Flechas de navegación si hay más de una imagen */}
             {images.length > 1 && (
               <>
-                <button
-                  onClick={() => setSelectedImg((i) => (i - 1 + images.length) % images.length)}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white rounded-full p-1.5 shadow transition-colors"
-                >
+                <button onClick={() => setSelectedImg((i) => (i - 1 + images.length) % images.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-white rounded-full p-2 border-2 border-foreground" aria-label="Imagen anterior">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <button
-                  onClick={() => setSelectedImg((i) => (i + 1) % images.length)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white rounded-full p-1.5 shadow transition-colors"
-                >
+                <button onClick={() => setSelectedImg((i) => (i + 1) % images.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-white rounded-full p-2 border-2 border-foreground" aria-label="Imagen siguiente">
                   <ChevronRight className="w-4 h-4" />
                 </button>
-                <span className="absolute bottom-2 right-3 bg-black/50 text-white text-xs font-mono rounded-full px-2 py-0.5">
-                  {selectedImg + 1}/{images.length}
-                </span>
               </>
             )}
           </div>
-
-          {/* Thumbnails */}
           {images.length > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {images.map((url, i) => (
                 <button
-                  key={i}
+                  key={url + i}
                   onClick={() => setSelectedImg(i)}
-                  className={`shrink-0 w-16 h-16 rounded-md overflow-hidden border-2 transition-all ${
-                    selectedImg === i ? "border-primary" : "border-transparent opacity-60 hover:opacity-100"
-                  }`}
+                  className={`shrink-0 w-20 h-20 rounded-2xl overflow-hidden border-2 transition ${selectedImg === i ? "border-primary scale-105" : "border-transparent opacity-60 hover:opacity-100"}`}
                 >
                   <img src={url} alt={`Vista ${i + 1}`} className="w-full h-full object-cover" />
                 </button>
@@ -164,129 +146,98 @@ export default function ProductDetail() {
         </motion.div>
 
         {/* Info */}
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.1 }}
-          className="flex flex-col"
-        >
-          <Badge variant="secondary" className="w-fit font-mono text-xs mb-4">
-            {CATEGORY_LABELS[product.category]}
-          </Badge>
+        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 }} className="flex flex-col">
+          {category && (
+            <Link to={`/catalogo?categoria=${category.slug}`} className="w-fit font-heading text-sm font-semibold rounded-full px-3 py-1 text-white mb-4" style={{ backgroundColor: category.color }}>
+              {category.emoji} {category.name}
+            </Link>
+          )}
+          <h1 className="font-heading text-4xl md:text-5xl font-bold tracking-tight leading-tight mb-2">{product.name}</h1>
+          {product.presentation && <p className="font-body text-muted-foreground mb-4">{product.presentation}</p>}
 
-          <h1 className="font-heading text-3xl md:text-4xl font-semibold tracking-tight mb-4">
-            {product.name}
-          </h1>
+          <div className="flex items-baseline gap-3 mb-6">
+            <span className={`font-heading text-4xl font-bold ${pct ? "text-primary" : ""}`}>{CLP(product.price)}</span>
+            {pct && <span className="font-body text-lg text-muted-foreground line-through">{CLP(product.original_price)}</span>}
+          </div>
 
-          <p className="font-heading text-3xl font-semibold text-primary mb-6">
-            ${product.price?.toLocaleString("es-CL")}
-          </p>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-6">
+              {tags.map((t) => (
+                <span key={t.key} className={`text-sm font-bold rounded-full px-3 py-1 border ${t.className}`}>
+                  {t.emoji} {t.label}
+                </span>
+              ))}
+            </div>
+          )}
 
           {product.description && (
-            <p className="font-body text-muted-foreground leading-relaxed mb-8">
-              {product.description}
-            </p>
+            <p className="font-body text-foreground/80 text-lg leading-relaxed mb-6 whitespace-pre-line">{product.description}</p>
           )}
 
-          {/* Cuidados (plantas) */}
-          {product.category === "planta" && (
-            <div className="border rounded-lg p-5 mb-8 space-y-4 bg-card">
-              <h3 className="font-mono text-xs tracking-widest uppercase text-muted-foreground">Cuidados</h3>
-              <div className="grid grid-cols-3 gap-4">
-                {product.care_light && (
-                  <div className="text-center">
-                    <Sun className="w-5 h-5 mx-auto mb-2 text-primary" />
-                    <span className="font-mono text-xs text-muted-foreground">{LIGHT_LABELS[product.care_light]}</span>
-                  </div>
-                )}
-                {product.care_water && (
-                  <div className="text-center">
-                    <Droplets className="w-5 h-5 mx-auto mb-2 text-primary" />
-                    <span className="font-mono text-xs text-muted-foreground">{WATER_LABELS[product.care_water]}</span>
-                  </div>
-                )}
-                {product.size && (
-                  <div className="text-center">
-                    <Ruler className="w-5 h-5 mx-auto mb-2 text-primary" />
-                    <span className="font-mono text-xs text-muted-foreground">{SIZE_LABELS[product.size]}</span>
-                  </div>
-                )}
-              </div>
+          {(product.ingredients || product.allergens) && (
+            <div className="rounded-2xl bg-muted/70 p-5 mb-6 space-y-3 font-body text-sm">
+              {product.ingredients && (
+                <div>
+                  <p className="font-heading font-semibold mb-0.5">Ingredientes</p>
+                  <p className="text-muted-foreground">{product.ingredients}</p>
+                </div>
+              )}
+              {product.allergens && (
+                <p className="flex items-start gap-2 text-amber-800">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span><strong>Alérgenos:</strong> {product.allergens}</span>
+                </p>
+              )}
             </div>
           )}
 
-          {product.size && product.category !== "planta" && (
-            <div className="flex items-center gap-2 mb-6">
-              <Ruler className="w-4 h-4 text-muted-foreground" />
-              <span className="font-mono text-sm text-muted-foreground">Tamaño: {SIZE_LABELS[product.size]}</span>
-            </div>
-          )}
-
-          {/* Selector de cantidad */}
-          <div className="flex items-center gap-4 mt-auto">
-            <div className={`flex items-center border rounded-lg ${sinStock ? "opacity-40 pointer-events-none" : ""}`}>
-              <Button variant="ghost" size="icon" onClick={() => setQty(Math.max(1, qty - 1))} className="h-10 w-10">
+          {/* Cantidad + acción */}
+          <div className="flex items-center gap-3 mt-auto">
+            <div className={`flex items-center bg-white rounded-full border-2 border-foreground h-14 ${soldOut ? "opacity-40 pointer-events-none" : ""}`}>
+              <button onClick={() => setQty(Math.max(1, qty - 1))} className="w-12 h-full flex items-center justify-center" aria-label="Restar">
                 <Minus className="w-4 h-4" />
-              </Button>
-              <span className="w-12 text-center font-mono text-sm">{qty}</span>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setQty(Math.min(maxQty, qty + 1))}
-                disabled={qty >= maxQty}
-                className="h-10 w-10"
-              >
+              </button>
+              <span className="w-8 text-center font-heading text-lg font-semibold">{qty}</span>
+              <button onClick={() => setQty(Math.min(maxQty, qty + 1))} disabled={qty >= maxQty} className="w-12 h-full flex items-center justify-center disabled:opacity-30" aria-label="Sumar">
                 <Plus className="w-4 h-4" />
-              </Button>
+              </button>
             </div>
 
-            {sinStock ? (
-              <Button
-                onClick={handleEncargo}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white font-body text-sm h-10"
-              >
-                <MessageCircle className="w-4 h-4 mr-2" />
-                Encargar por WhatsApp
-              </Button>
+            {soldOut ? (
+              <button onClick={encargo} className="flex-1 h-14 flex items-center justify-center gap-2 bg-[#25D366] text-white font-heading font-semibold text-lg rounded-full sticker sticker-hover">
+                <MessageCircle className="w-5 h-5" /> Encargar por WhatsApp
+              </button>
             ) : (
-              <Button
-                onClick={handleAdd}
-                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm h-10"
+              <motion.button
+                whileTap={{ scale: 0.95 }}
+                onClick={() => addToCart(product, qty)}
+                className="flex-1 h-14 flex items-center justify-center gap-2 bg-primary text-white font-heading font-semibold text-lg rounded-full sticker sticker-hover"
               >
-                <ShoppingBag className="w-4 h-4 mr-2" />
-                {added ? "¡Agregado!" : "Agregar al carrito"}
-              </Button>
+                <ShoppingBag className="w-5 h-5" /> Agregar · {CLP(product.price * qty)}
+              </motion.button>
             )}
           </div>
 
-          {!sinStock && typeof product.stock === "number" && product.stock <= 5 && (
-            <p className="mt-2 font-body text-xs text-amber-700">
-              ¡Solo quedan {product.stock} unidades!
-            </p>
+          {!soldOut && typeof product.stock === "number" && product.stock <= 5 && (
+            <p className="mt-3 font-heading text-sm text-primary">🔥 ¡Solo quedan {product.stock}!</p>
           )}
 
-          {/* Aviso encargo */}
-          {sinStock && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2"
-            >
-              <div className="flex items-center gap-2 text-amber-800 font-body text-sm font-medium">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                Este producto está agotado — puedes encargarlo
-              </div>
-              <div className="flex items-center gap-2 text-amber-700 font-body text-sm">
-                <CalendarClock className="w-4 h-4 shrink-0" />
-                Los encargos se entregan <strong>todos los martes</strong>
-              </div>
-              <p className="text-xs font-body text-amber-600">
-                Escríbenos por WhatsApp y te confirmamos disponibilidad y fecha de entrega.
-              </p>
-            </motion.div>
-          )}
+          <div className="grid grid-cols-3 gap-3 mt-8 text-center font-body text-xs text-muted-foreground">
+            <div className="rounded-2xl border-2 border-dashed border-foreground/15 p-3"><Store className="w-5 h-5 mx-auto mb-1 text-primary" />Retiro gratis en {SITE.commune}</div>
+            <div className="rounded-2xl border-2 border-dashed border-foreground/15 p-3"><Truck className="w-5 h-5 mx-auto mb-1 text-primary" />Despacho en la RM</div>
+            <div className="rounded-2xl border-2 border-dashed border-foreground/15 p-3"><Package className="w-5 h-5 mx-auto mb-1 text-primary" />Empaque con cariño</div>
+          </div>
         </motion.div>
       </div>
+
+      {related.length > 0 && (
+        <section className="mt-20">
+          <h2 className="font-heading text-3xl font-bold mb-6">También te puede gustar</h2>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+            {related.map((p, i) => <ProductCard key={p.id} product={p} category={bySlug[p.category]} index={i} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -1,98 +1,89 @@
 // Supabase Edge Function: mp-webhook
-// Recibe notificaciones de MercadoPago, actualiza el pedido y descuenta stock.
+// Recibe notificaciones de MercadoPago, consulta el pago en la API oficial,
+// actualiza el pedido y descuenta stock una sola vez (idempotente).
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MP_STATUS_MAP: Record<string, string> = {
-  approved:     "confirmado",
-  pending:      "pendiente",
-  in_process:   "pendiente",
-  rejected:     "cancelado",
-  refunded:     "cancelado",
-  cancelled:    "cancelado",
+  approved: "confirmado",
+  pending: "pendiente",
+  in_process: "pendiente",
+  rejected: "cancelado",
+  refunded: "cancelado",
+  cancelled: "cancelado",
   charged_back: "cancelado",
 };
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === "GET") return new Response("OK", { status: 200 });
 
   try {
     const MP_ACCESS_TOKEN = Deno.env.get("MP_ACCESS_TOKEN");
-    if (!MP_ACCESS_TOKEN) {
-      return new Response("MP_ACCESS_TOKEN no configurado", { status: 500 });
-    }
+    if (!MP_ACCESS_TOKEN) return new Response("MP_ACCESS_TOKEN no configurado", { status: 500 });
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     );
 
     const body = await req.json().catch(() => null);
-    const url  = new URL(req.url);
+    const url = new URL(req.url);
+    const topic = body?.type || body?.topic || url.searchParams.get("topic") || url.searchParams.get("type");
+    const resourceId = body?.data?.id || url.searchParams.get("data.id") || url.searchParams.get("id");
 
-    const topic      = body?.type || url.searchParams.get("topic");
-    const resourceId = body?.data?.id || url.searchParams.get("id");
+    if (topic !== "payment" || !resourceId) return new Response("OK", { status: 200 });
 
-    if (!topic || !resourceId) return new Response("OK", { status: 200 });
-    if (topic !== "payment")   return new Response("OK", { status: 200 });
-
-    // 1. Consultar el pago en la API de MercadoPago
-    const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${resourceId}`, {
+    // La fuente de verdad es la API de MercadoPago, no el cuerpo de la notificación.
+    const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(resourceId)}`, {
       headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
     });
-
     if (!mpRes.ok) {
-      // ID de prueba/simulación — ignorar
-      console.log(`Pago ${resourceId} no encontrado (simulación)`);
+      console.log(`Pago ${resourceId} no encontrado`);
       return new Response("OK", { status: 200 });
     }
 
     const payment = await mpRes.json();
-    const { status, external_reference, id: mp_payment_id } = payment;
-
+    const { status, external_reference, id: mpPaymentId, transaction_amount } = payment;
     if (!external_reference) return new Response("OK", { status: 200 });
 
-    const newStatus = MP_STATUS_MAP[status] ?? "pendiente";
-
-    // 2. Actualizar estado del pedido
-    const { data: order, error: orderError } = await supabase
+    const { data: order } = await supabase
       .from("orders")
-      .update({
-        status:            newStatus,
-        mp_payment_id:     String(mp_payment_id),
-        mp_payment_status: status,
-      })
+      .select("id, total, status, mp_payment_status")
       .eq("id", external_reference)
-      .select("items, mp_payment_id")
       .single();
+    if (!order) return new Response("OK", { status: 200 });
 
-    if (orderError) {
-      console.error("Error actualizando pedido:", orderError);
+    // No retroceder un pedido ya aprobado por una notificación tardía.
+    if (order.mp_payment_status === "approved" && status !== "approved" && status !== "refunded" && status !== "charged_back") {
+      return new Response("OK", { status: 200 });
+    }
+
+    let newStatus = MP_STATUS_MAP[status] ?? "pendiente";
+    let note: string | null = null;
+    if (status === "approved" && Number(transaction_amount) < Number(order.total)) {
+      newStatus = "pendiente";
+      note = `[REVISAR] Monto pagado ${transaction_amount} menor al total ${order.total}`;
+    }
+    // Si el admin ya avanzó el pedido (en preparación, en camino, entregado), no lo pisamos.
+    const keepAdminStatus = status === "approved" && ["en_preparacion", "en_camino", "entregado"].includes(order.status);
+
+    const update: Record<string, unknown> = {
+      mp_payment_id: String(mpPaymentId),
+      mp_payment_status: status,
+      ...(keepAdminStatus ? {} : { status: newStatus }),
+    };
+    if (note) update.notes = note;
+
+    const { error: updError } = await supabase.from("orders").update(update).eq("id", order.id);
+    if (updError) {
+      console.error("Error actualizando pedido:", updError);
       return new Response("Error DB", { status: 500 });
     }
 
-    console.log(`Pedido ${external_reference} → ${newStatus} (MP: ${status})`);
-
-    // 3. Si el pago fue APROBADO, descontar stock atómicamente
-    if (status === "approved" && order?.items?.length) {
-      const { data: stockResult, error: stockError } = await supabase
-        .rpc("reduce_stock_on_payment", { order_items: order.items });
-
-      if (stockError) {
-        // Stock insuficiente u otro error — loguear pero no fallar el webhook
-        // El pedido ya quedó confirmado; resolver manualmente si es necesario
-        console.error("Error al descontar stock:", stockError.message);
-
-        // Registrar la advertencia en el pedido
-        await supabase
-          .from("orders")
-          .update({ notes: `[ADVERTENCIA STOCK] ${stockError.message}` })
-          .eq("id", external_reference)
-          .is("notes", null); // Solo si no tiene notas previas
-      } else {
-        console.log("Stock descontado:", JSON.stringify(stockResult));
-      }
+    if (status === "approved" && !note) {
+      const { data, error } = await supabase.rpc("reduce_stock_for_order", { p_order_id: order.id });
+      if (error) console.error("Error al descontar stock:", error.message);
+      else console.log("Stock:", JSON.stringify(data));
     }
 
     return new Response("OK", { status: 200 });

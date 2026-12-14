@@ -1,16 +1,13 @@
 import React, { useState, useMemo } from "react";
 import { supabase } from "@/api/supabaseClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/lib/AuthContext";
-import { motion } from "framer-motion";
+import { AdminHeader } from "@/components/admin/AdminLayout";
 import { format, startOfMonth } from "date-fns";
 import { es } from "date-fns/locale";
 import {
-  Car, DollarSign, Leaf, TrendingUp, LogIn, Plus, Trash2,
-  ChevronRight, Package, Tag, Fuel, Utensils, AlertTriangle,
-  BarChart2, ArrowRight, Settings,
+  Car, DollarSign, Candy, TrendingUp, Plus, Trash2,
+  Package, Tag, Fuel, Utensils, AlertTriangle, Settings, Route, ParkingCircle, Truck,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,65 +38,22 @@ const CATEGORIAS_FIJOS = [
   { value: "arriendo", label: "Arriendo" },
   { value: "agua",     label: "Agua" },
   { value: "luz",      label: "Luz" },
+  { value: "gas",      label: "Gas" },
   { value: "internet", label: "Internet" },
   { value: "marketing",label: "Marketing" },
   { value: "mano_obra",label: "Mano de obra" },
+  { value: "bolsas_envases", label: "Bolsas y envases" },
   { value: "otro",     label: "Otro" },
 ];
 
 const CATEGORIAS_GASTO = [
   { value: "comida",     label: "Comida", icon: Utensils },
   { value: "peaje",      label: "Peaje adicional", icon: Tag },
+  { value: "estacionamiento", label: "Estacionamiento", icon: ParkingCircle },
+  { value: "flete",      label: "Flete", icon: Truck },
   { value: "imprevisto", label: "Imprevisto", icon: AlertTriangle },
   { value: "otro",       label: "Otro", icon: Package },
 ];
-
-// ──────────────────────────────────────────────────────────
-// LoginForm (mismo patrón que el resto de páginas admin)
-// ──────────────────────────────────────────────────────────
-function LoginForm() {
-  const { login } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
-    try {
-      await login(email, password);
-    } catch {
-      setError("Credenciales incorrectas");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="max-w-sm mx-auto px-6 py-24">
-      <div className="text-center mb-8">
-        <LogIn className="w-10 h-10 text-primary mx-auto mb-4" />
-        <h1 className="font-heading text-2xl font-semibold">Acceso admin</h1>
-      </div>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-          <Label className="font-body text-sm">Email</Label>
-          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label className="font-body text-sm">Contraseña</Label>
-          <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        {error && <p className="text-sm text-destructive font-body">{error}</p>}
-        <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body">
-          {loading ? "Entrando..." : "Entrar"}
-        </Button>
-      </form>
-    </div>
-  );
-}
 
 // ──────────────────────────────────────────────────────────
 // Gestor de vehículos (inline dentro del tab Viajes)
@@ -134,10 +88,10 @@ function GestorVehiculos({ vehiculos, onCreated }) {
   });
 
   return (
-    <div className="rounded-xl border border-dashed border-green-300 bg-green-50/50 p-4">
+    <div className="rounded-xl border border-dashed border-pink-300 bg-pink-50/50 p-4">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 w-full text-left font-body text-sm text-green-800 font-medium"
+        className="flex items-center gap-2 w-full text-left font-body text-sm text-pink-800 font-medium"
       >
         <Settings className="w-4 h-4" />
         Mis vehículos ({vehiculos.length})
@@ -197,6 +151,94 @@ function GestorVehiculos({ vehiculos, onCreated }) {
 }
 
 // ──────────────────────────────────────────────────────────
+// Gestor de rutas (inline dentro del tab Viajes)
+// ──────────────────────────────────────────────────────────
+function GestorRutas({ rutas }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const EMPTY = { nombre: "", origen: "Puente Alto", destino: "", distancia_km: "", costo_peaje: "0" };
+  const [form, setForm] = useState(EMPTY);
+
+  const crear = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("rutas").insert({
+        nombre: form.nombre || `${form.origen} → ${form.destino}`,
+        origen: form.origen,
+        destino: form.destino,
+        distancia_km: parseFloat(form.distancia_km),
+        costo_peaje: parseFloat(form.costo_peaje) || 0,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["rutas"] });
+      setForm(EMPTY);
+    },
+  });
+
+  const desactivar = useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from("rutas").update({ activo: false }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["rutas"] }),
+  });
+
+  return (
+    <div className="rounded-xl border border-dashed border-pink-300 bg-pink-50/50 p-4">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 w-full text-left font-body text-sm text-pink-800 font-medium">
+        <Route className="w-4 h-4" />
+        Mis rutas de compra ({rutas.length})
+        <span className="ml-auto text-xs text-muted-foreground">{open ? "▲ cerrar" : "▼ ver"}</span>
+      </button>
+      {open && (
+        <div className="mt-4 space-y-3">
+          {rutas.map((r) => (
+            <div key={r.id} className="flex items-center justify-between bg-white rounded-lg px-3 py-2 border text-sm font-body">
+              <div>
+                <span className="font-medium">{r.nombre}</span>
+                <span className="ml-2 text-xs text-muted-foreground">{r.distancia_km} km (ida) · peaje {CLP(r.costo_peaje)}</span>
+              </div>
+              <button onClick={() => desactivar.mutate(r.id)} className="text-muted-foreground hover:text-destructive ml-3" aria-label="Quitar ruta">
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t">
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Origen</Label>
+              <Input value={form.origen} onChange={(e) => setForm({ ...form, origen: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Destino</Label>
+              <Input placeholder="ej: Mayorista Lo Valledor" value={form.destino} onChange={(e) => setForm({ ...form, destino: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Km (solo ida)</Label>
+              <Input type="number" step="0.1" value={form.distancia_km} onChange={(e) => setForm({ ...form, distancia_km: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <div className="space-y-1">
+              <Label className="font-body text-xs">Peaje ida ($)</Label>
+              <Input type="number" value={form.costo_peaje} onChange={(e) => setForm({ ...form, costo_peaje: e.target.value })} className="h-8 text-sm" />
+            </div>
+          </div>
+          {crear.isError && <p className="text-xs text-destructive">{crear.error?.message}</p>}
+          <Button
+            onClick={() => crear.mutate()}
+            disabled={!form.destino || !form.distancia_km || crear.isPending}
+            size="sm"
+            className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body text-xs"
+          >
+            <Plus className="w-3.5 h-3.5 mr-1" />
+            {crear.isPending ? "Guardando..." : "Agregar ruta"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────
 // TAB 1 — Viajes
 // ──────────────────────────────────────────────────────────
 function TabViajes() {
@@ -232,7 +274,7 @@ function TabViajes() {
   const { data: rutas = [] } = useQuery({
     queryKey: ["rutas"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("rutas").select("*");
+      const { data, error } = await supabase.from("rutas").select("*").eq("activo", true).order("nombre");
       if (error) throw error;
       return data;
     },
@@ -326,19 +368,22 @@ function TabViajes() {
     const litros = v.litros_cargados ?? (distancia * vh.consumo_lt_por_100km) / 100;
     const bencina = litros * (v.precio_bencina_litro ?? 0);
     const peaje = v.es_ida_y_vuelta ? (ruta.costo_peaje ?? 0) * 2 : (ruta.costo_peaje ?? 0);
-    const extras = (v.gastos ?? []).reduce((s, g) => s + g.monto, 0);
+    const extras = (v.gastos ?? []).reduce((s, g) => s + Number(g.monto), 0);
     return acc + bencina + peaje + extras;
   }, 0);
 
   return (
     <div className="space-y-6">
       {/* Gestor de vehículos */}
-      <GestorVehiculos vehiculos={vehiculos} onCreated={() => setOpenNuevo(true)} />
+      <div className="grid md:grid-cols-2 gap-3">
+        <GestorVehiculos vehiculos={vehiculos} />
+        <GestorRutas rutas={rutas} />
+      </div>
 
       {/* Header del tab */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-body text-sm text-muted-foreground">Total del mes: <span className="text-green-700 font-semibold">{CLP(Math.round(totalMes))}</span></p>
+          <p className="font-body text-sm text-muted-foreground">Total viajes del mes: <span className="text-pink-700 font-semibold">{CLP(Math.round(totalMes))}</span></p>
         </div>
         <div className="flex gap-2">
           <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-40 font-body text-sm" />
@@ -386,7 +431,7 @@ function TabViajes() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <input type="checkbox" id="idayvuelta" checked={form.es_ida_y_vuelta} onChange={(e) => setForm({ ...form, es_ida_y_vuelta: e.target.checked })} className="accent-green-600" />
+                  <input type="checkbox" id="idayvuelta" checked={form.es_ida_y_vuelta} onChange={(e) => setForm({ ...form, es_ida_y_vuelta: e.target.checked })} className="accent-pink-600" />
                   <Label htmlFor="idayvuelta" className="font-body text-sm cursor-pointer">Ida y vuelta</Label>
                 </div>
 
@@ -397,19 +442,19 @@ function TabViajes() {
 
                 <div className="space-y-1">
                   <Label className="font-body text-xs">Propósito del viaje</Label>
-                  <Input placeholder="ej: compra lote cactus en Hijuelas" value={form.proposito} onChange={(e) => setForm({ ...form, proposito: e.target.value })} />
+                  <Input placeholder="ej: compra de chocolates en mayorista" value={form.proposito} onChange={(e) => setForm({ ...form, proposito: e.target.value })} />
                 </div>
 
                 {/* Estimación en vivo */}
                 {estimacion && (
-                  <div className="rounded-lg bg-green-50 border border-green-200 p-3 text-sm font-body space-y-1">
-                    <p className="font-semibold text-green-800 flex items-center gap-1"><Fuel className="w-4 h-4" /> Estimación de costos</p>
+                  <div className="rounded-lg bg-pink-50 border border-pink-200 p-3 text-sm font-body space-y-1">
+                    <p className="font-semibold text-pink-800 flex items-center gap-1"><Fuel className="w-4 h-4" /> Estimación de costos</p>
                     <div className="grid grid-cols-3 gap-2 text-center mt-2">
                       <div className="bg-white rounded p-2 border"><p className="text-xs text-muted-foreground">Litros</p><p className="font-semibold">{estimacion.litros} lt</p></div>
                       <div className="bg-white rounded p-2 border"><p className="text-xs text-muted-foreground">Bencina</p><p className="font-semibold">{CLP(estimacion.costoBencina)}</p></div>
                       <div className="bg-white rounded p-2 border"><p className="text-xs text-muted-foreground">Peajes</p><p className="font-semibold">{CLP(estimacion.peaje)}</p></div>
                     </div>
-                    <p className="text-right font-bold text-green-700 mt-1">Total: {CLP(estimacion.total)}</p>
+                    <p className="text-right font-bold text-pink-700 mt-1">Total: {CLP(estimacion.total)}</p>
                   </div>
                 )}
 
@@ -444,7 +489,7 @@ function TabViajes() {
             const litros = v.litros_cargados ?? (distancia * (v.vehiculo?.consumo_lt_por_100km ?? 0)) / 100;
             const bencina = Math.round(litros * (v.precio_bencina_litro ?? 0));
             const peaje = v.es_ida_y_vuelta ? (v.ruta?.costo_peaje ?? 0) * 2 : (v.ruta?.costo_peaje ?? 0);
-            const extras = (v.gastos ?? []).reduce((s, g) => s + g.monto, 0);
+            const extras = (v.gastos ?? []).reduce((s, g) => s + Number(g.monto), 0);
             const totalViaje = bencina + peaje + extras;
 
             return (
@@ -453,7 +498,7 @@ function TabViajes() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <Car className="w-4 h-4 text-green-600" />
+                        <Car className="w-4 h-4 text-pink-600" />
                         <span className="font-heading font-semibold">{v.ruta?.nombre ?? "Ruta sin especificar"}</span>
                         {v.es_ida_y_vuelta && <Badge variant="outline" className="text-xs">Ida y vuelta</Badge>}
                       </div>
@@ -479,7 +524,7 @@ function TabViajes() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-green-700">{CLP(totalViaje)}</span>
+                      <span className="font-mono font-bold text-pink-700">{CLP(totalViaje)}</span>
                       {/* Agregar gasto */}
                       <Dialog open={openGasto === v.id} onOpenChange={(o) => setOpenGasto(o ? v.id : null)}>
                         <DialogTrigger asChild>
@@ -551,7 +596,7 @@ function TabCostosFijos() {
     },
   });
 
-  const total = costos.reduce((s, c) => s + c.monto, 0);
+  const total = costos.reduce((s, c) => s + Number(c.monto), 0);
 
   const crear = useMutation({
     mutationFn: async () => {
@@ -583,7 +628,7 @@ function TabCostosFijos() {
   });
 
   const porCategoria = costos.reduce((acc, c) => {
-    acc[c.categoria] = (acc[c.categoria] ?? 0) + c.monto;
+    acc[c.categoria] = (acc[c.categoria] ?? 0) + Number(c.monto);
     return acc;
   }, {});
 
@@ -591,7 +636,7 @@ function TabCostosFijos() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-body text-sm text-muted-foreground">
-          Total mes: <span className="text-green-700 font-semibold">{CLP(total)}</span>
+          Total mes: <span className="text-pink-700 font-semibold">{CLP(total)}</span>
           {costos.length > 0 && <span className="ml-3 text-xs">· {costos.length} ítem(s)</span>}
         </p>
         <div className="flex gap-2">
@@ -616,7 +661,7 @@ function TabCostosFijos() {
                 </div>
                 <div className="space-y-1">
                   <Label className="font-body text-xs">Descripción (opcional)</Label>
-                  <Input placeholder="ej: arriendo local Puente Alto" value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} />
+                  <Input placeholder="ej: arriendo local Tocornal" value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} />
                 </div>
                 <div className="space-y-1">
                   <Label className="font-body text-xs">Monto ($)</Label>
@@ -650,7 +695,7 @@ function TabCostosFijos() {
               <XAxis type="number" tickFormatter={(v) => `$${(v/1000).toFixed(0)}k`} className="font-body text-xs" />
               <YAxis type="category" dataKey="nombre" width={90} className="font-body text-xs" />
               <Tooltip formatter={(v) => CLP(v)} />
-              <Bar dataKey="monto" fill="#16a34a" radius={[0, 4, 4, 0]} />
+              <Bar dataKey="monto" fill="#f43f7a" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -663,7 +708,7 @@ function TabCostosFijos() {
       ) : (
         <div className="rounded-xl border overflow-hidden">
           <table className="w-full text-sm font-body">
-            <thead className="bg-green-50">
+            <thead className="bg-pink-50">
               <tr>
                 <th className="text-left p-3">Categoría</th>
                 <th className="text-left p-3">Descripción</th>
@@ -684,9 +729,9 @@ function TabCostosFijos() {
                   </td>
                 </tr>
               ))}
-              <tr className="border-t bg-green-50 font-semibold">
+              <tr className="border-t bg-pink-50 font-semibold">
                 <td className="p-3" colSpan={2}>Total</td>
-                <td className="p-3 text-right font-mono text-green-700">{CLP(total)}</td>
+                <td className="p-3 text-right font-mono text-pink-700">{CLP(total)}</td>
                 <td />
               </tr>
             </tbody>
@@ -698,16 +743,18 @@ function TabCostosFijos() {
 }
 
 // ──────────────────────────────────────────────────────────
-// TAB 3 — Costos por Planta
+// TAB 3 — Costos por Producto
 // ──────────────────────────────────────────────────────────
-function TabCostosPlanta() {
+const EMPTY_COSTO = {
+  product_id: "", costo_compra: "", costo_empaque: "", costo_otros_insumos: "",
+  costo_mano_obra_directo: "", merma_porcentaje: "5",
+};
+
+function TabCostosProducto() {
   const qc = useQueryClient();
   const [mes, setMes] = useState(mesActual().slice(0, 7));
   const [openNuevo, setOpenNuevo] = useState(false);
-  const [form, setForm] = useState({
-    product_id: "", costo_adquisicion: "", costo_maceta: "", costo_tierra: "",
-    costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5",
-  });
+  const [form, setForm] = useState(EMPTY_COSTO);
 
   const { data: products = [] } = useQuery({
     queryKey: ["products-list"],
@@ -719,10 +766,10 @@ function TabCostosPlanta() {
   });
 
   const { data: costos = [], isLoading } = useQuery({
-    queryKey: ["plant_costs", mes],
+    queryKey: ["product_costs", mes],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("plant_costs")
+        .from("product_costs")
         .select("*, producto:products(name, price)")
         .gte("mes", `${mes}-01`)
         .lt("mes", primerDiaSigMes(mes))
@@ -737,74 +784,72 @@ function TabCostosPlanta() {
       const payload = {
         product_id: form.product_id,
         mes: `${mes}-01`,
-        costo_adquisicion:       parseFloat(form.costo_adquisicion) || 0,
-        costo_maceta:            parseFloat(form.costo_maceta) || 0,
-        costo_tierra:            parseFloat(form.costo_tierra) || 0,
-        costo_fertilizante:      parseFloat(form.costo_fertilizante) || 0,
+        costo_compra:            parseFloat(form.costo_compra) || 0,
+        costo_empaque:           parseFloat(form.costo_empaque) || 0,
+        costo_otros_insumos:     parseFloat(form.costo_otros_insumos) || 0,
         costo_mano_obra_directo: parseFloat(form.costo_mano_obra_directo) || 0,
-        merma_porcentaje:        parseFloat(form.merma_porcentaje) || 5,
+        merma_porcentaje:        form.merma_porcentaje === "" ? 0 : parseFloat(form.merma_porcentaje) || 0,
       };
-      // Intentar insert; si ya existe el par (product_id, mes) hacer update
-      const { error: insertError } = await supabase.from("plant_costs").insert(payload);
-      if (insertError) {
-        // Código 23505 = unique_violation → actualizar el registro existente
-        if (insertError.code === "23505") {
-          const { error: updateError } = await supabase
-            .from("plant_costs")
-            .update(payload)
-            .eq("product_id", payload.product_id)
-            .eq("mes", payload.mes);
-          if (updateError) throw updateError;
-        } else {
-          throw insertError;
-        }
-      }
+      const { error } = await supabase.from("product_costs").upsert(payload, { onConflict: "product_id,mes" });
+      if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["plant_costs"] });
+      qc.invalidateQueries({ queryKey: ["product_costs"] });
       qc.invalidateQueries({ queryKey: ["liquidez"] });
       setOpenNuevo(false);
-      setForm({ product_id: "", costo_adquisicion: "", costo_maceta: "", costo_tierra: "", costo_fertilizante: "", costo_mano_obra_directo: "", merma_porcentaje: "5" });
+      setForm(EMPTY_COSTO);
     },
   });
 
   const eliminar = useMutation({
     mutationFn: async (id) => {
-      const { error } = await supabase.from("plant_costs").delete().eq("id", id);
+      const { error } = await supabase.from("product_costs").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["plant_costs"] });
+      qc.invalidateQueries({ queryKey: ["product_costs"] });
       qc.invalidateQueries({ queryKey: ["liquidez"] });
     },
   });
 
-  // CL directo (sin costos indirectos) para preview
-  const clDirecto = useMemo(() => {
-    const adq = parseFloat(form.costo_adquisicion) || 0;
-    const merma = parseFloat(form.merma_porcentaje) || 0;
-    const insumos = (parseFloat(form.costo_maceta) || 0) + (parseFloat(form.costo_tierra) || 0) + (parseFloat(form.costo_fertilizante) || 0);
-    const mo = parseFloat(form.costo_mano_obra_directo) || 0;
-    return Math.round((adq / (1 - merma / 100)) + insumos + mo);
-  }, [form]);
+  const editar = (c) => {
+    setForm({
+      product_id: c.product_id,
+      costo_compra: String(c.costo_compra ?? ""),
+      costo_empaque: String(c.costo_empaque ?? ""),
+      costo_otros_insumos: String(c.costo_otros_insumos ?? ""),
+      costo_mano_obra_directo: String(c.costo_mano_obra_directo ?? ""),
+      merma_porcentaje: String(c.merma_porcentaje ?? "5"),
+    });
+    setOpenNuevo(true);
+  };
+
+  const directo = (c) => {
+    const compra = Number(c.costo_compra) || 0;
+    const merma = Number(c.merma_porcentaje) || 0;
+    return Math.round(compra / (1 - merma / 100) + (Number(c.costo_empaque) || 0) + (Number(c.costo_otros_insumos) || 0) + (Number(c.costo_mano_obra_directo) || 0));
+  };
+
+  const preview = useMemo(() => directo(form), [form]);
+  const precioSel = products.find((p) => p.id === form.product_id)?.price;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="font-body text-sm text-muted-foreground">{costos.length} planta(s) con costos en {mesPretty(mes)}</p>
+        <p className="font-body text-sm text-muted-foreground">{costos.length} producto(s) con costos en {mesPretty(mes)}</p>
         <div className="flex gap-2">
           <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-40 font-body text-sm" />
-          <Dialog open={openNuevo} onOpenChange={setOpenNuevo}>
+          <Dialog open={openNuevo} onOpenChange={(o) => { setOpenNuevo(o); if (!o) setForm(EMPTY_COSTO); }}>
             <DialogTrigger asChild>
               <Button className="bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm">
-                <Plus className="w-4 h-4 mr-1" /> Agregar planta
+                <Plus className="w-4 h-4 mr-1" /> Agregar producto
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg">
-              <DialogHeader><DialogTitle className="font-heading">Costo de planta — {mesPretty(mes)}</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle className="font-heading">Costo unitario — {mesPretty(mes)}</DialogTitle></DialogHeader>
               <div className="space-y-3 pt-2">
                 <div className="space-y-1">
-                  <Label className="font-body text-xs">Planta</Label>
+                  <Label className="font-body text-xs">Producto</Label>
                   <Select value={form.product_id} onValueChange={(v) => setForm({ ...form, product_id: v })}>
                     <SelectTrigger><SelectValue placeholder="Seleccionar producto" /></SelectTrigger>
                     <SelectContent>
@@ -812,48 +857,49 @@ function TabCostosPlanta() {
                     </SelectContent>
                   </Select>
                 </div>
-
+                <p className="font-body text-xs text-muted-foreground">Ingresa los costos <strong>por unidad vendida</strong> (ej: por bolsa o por caja).</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="font-body text-xs">Costo adquisición ($)</Label>
-                    <Input type="number" placeholder="ej: 800" value={form.costo_adquisicion} onChange={(e) => setForm({ ...form, costo_adquisicion: e.target.value })} />
+                    <Label className="font-body text-xs">Compra / materia prima ($)</Label>
+                    <Input type="number" placeholder="ej: 1200" value={form.costo_compra} onChange={(e) => setForm({ ...form, costo_compra: e.target.value })} />
                   </div>
                   <div className="space-y-1">
                     <Label className="font-body text-xs">Merma estimada (%)</Label>
                     <Input type="number" min="0" max="99" placeholder="5" value={form.merma_porcentaje} onChange={(e) => setForm({ ...form, merma_porcentaje: e.target.value })} />
                   </div>
                   <div className="space-y-1">
-                    <Label className="font-body text-xs">Maceta ($)</Label>
-                    <Input type="number" placeholder="0" value={form.costo_maceta} onChange={(e) => setForm({ ...form, costo_maceta: e.target.value })} />
+                    <Label className="font-body text-xs">Empaque: bolsa, caja, cinta ($)</Label>
+                    <Input type="number" placeholder="0" value={form.costo_empaque} onChange={(e) => setForm({ ...form, costo_empaque: e.target.value })} />
                   </div>
                   <div className="space-y-1">
-                    <Label className="font-body text-xs">Tierra ($)</Label>
-                    <Input type="number" placeholder="0" value={form.costo_tierra} onChange={(e) => setForm({ ...form, costo_tierra: e.target.value })} />
+                    <Label className="font-body text-xs">Otros insumos ($)</Label>
+                    <Input type="number" placeholder="0" value={form.costo_otros_insumos} onChange={(e) => setForm({ ...form, costo_otros_insumos: e.target.value })} />
                   </div>
-                  <div className="space-y-1">
-                    <Label className="font-body text-xs">Fertilizante ($)</Label>
-                    <Input type="number" placeholder="0" value={form.costo_fertilizante} onChange={(e) => setForm({ ...form, costo_fertilizante: e.target.value })} />
-                  </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 col-span-2">
                     <Label className="font-body text-xs">Mano de obra directa ($)</Label>
                     <Input type="number" placeholder="0" value={form.costo_mano_obra_directo} onChange={(e) => setForm({ ...form, costo_mano_obra_directo: e.target.value })} />
                   </div>
                 </div>
 
-                {form.costo_adquisicion && (
-                  <div className="rounded-lg bg-green-50 border border-green-200 p-3 text-sm font-body">
-                    <p className="text-xs text-muted-foreground">Costo directo estimado (sin indirectos)</p>
-                    <p className="font-bold text-green-700 text-lg">{CLP(clDirecto)}</p>
+                {form.costo_compra && (
+                  <div className="rounded-lg bg-pink-50 border border-pink-200 p-3 text-sm font-body flex justify-between items-end">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Costo directo por unidad</p>
+                      <p className="font-bold text-pink-700 text-lg">{CLP(preview)}</p>
+                    </div>
+                    {precioSel ? (
+                      <div className="text-right">
+                        <p className="text-xs text-muted-foreground">Margen directo vs precio {CLP(precioSel)}</p>
+                        <p className="font-bold">{(((precioSel - preview) / precioSel) * 100).toFixed(1)}%</p>
+                      </div>
+                    ) : null}
                   </div>
                 )}
 
                 {guardar.isError && (
                   <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm font-body flex gap-2 items-start">
                     <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-semibold text-red-700">Error al guardar</p>
-                      <p className="text-red-600 text-xs mt-0.5">{guardar.error?.message ?? "Error desconocido. Verifica que la migración SQL fue ejecutada en Supabase."}</p>
-                    </div>
+                    <p className="text-red-600 text-xs">{guardar.error?.message}</p>
                   </div>
                 )}
 
@@ -869,42 +915,39 @@ function TabCostosPlanta() {
       {isLoading ? (
         <div className="space-y-2">{[1,2,3].map(i => <div key={i} className="h-16 bg-muted rounded animate-pulse" />)}</div>
       ) : costos.length === 0 ? (
-        <p className="text-center text-muted-foreground font-body py-12">Sin costos de plantas registrados este mes</p>
+        <p className="text-center text-muted-foreground font-body py-12">Sin costos de productos registrados este mes</p>
       ) : (
-        <div className="rounded-xl border overflow-hidden">
-          <table className="w-full text-sm font-body">
-            <thead className="bg-green-50">
+        <div className="rounded-xl border overflow-x-auto">
+          <table className="w-full text-sm font-body min-w-[640px]">
+            <thead className="bg-pink-50">
               <tr>
-                <th className="text-left p-3">Planta</th>
-                <th className="text-right p-3">Adquisición</th>
-                <th className="text-right p-3">Insumos</th>
+                <th className="text-left p-3">Producto</th>
+                <th className="text-right p-3">Compra</th>
+                <th className="text-right p-3">Empaque + insumos</th>
                 <th className="text-right p-3">M.O.</th>
                 <th className="text-right p-3">Merma</th>
                 <th className="text-right p-3">Total directo</th>
-                <th className="p-3 w-10" />
+                <th className="p-3 w-16" />
               </tr>
             </thead>
             <tbody>
-              {costos.map((c) => {
-                const insumos = c.costo_maceta + c.costo_tierra + c.costo_fertilizante;
-                const adqAjustada = c.costo_adquisicion / (1 - c.merma_porcentaje / 100);
-                const totalDirecto = Math.round(adqAjustada + insumos + c.costo_mano_obra_directo);
-                return (
-                  <tr key={c.id} className="border-t hover:bg-muted/30">
-                    <td className="p-3 font-medium">{c.producto?.name}</td>
-                    <td className="p-3 text-right font-mono">{CLP(c.costo_adquisicion)}</td>
-                    <td className="p-3 text-right font-mono">{CLP(insumos)}</td>
-                    <td className="p-3 text-right font-mono">{CLP(c.costo_mano_obra_directo)}</td>
-                    <td className="p-3 text-right text-muted-foreground">{c.merma_porcentaje}%</td>
-                    <td className="p-3 text-right font-mono font-semibold text-green-700">{CLP(totalDirecto)}</td>
-                    <td className="p-3">
-                      <button onClick={() => eliminar.mutate(c.id)} className="text-muted-foreground hover:text-destructive transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {costos.map((c) => (
+                <tr key={c.id} className="border-t hover:bg-muted/30">
+                  <td className="p-3 font-medium">
+                    <button onClick={() => editar(c)} className="hover:text-primary text-left">{c.producto?.name}</button>
+                  </td>
+                  <td className="p-3 text-right font-mono">{CLP(c.costo_compra)}</td>
+                  <td className="p-3 text-right font-mono">{CLP(Number(c.costo_empaque) + Number(c.costo_otros_insumos))}</td>
+                  <td className="p-3 text-right font-mono">{CLP(c.costo_mano_obra_directo)}</td>
+                  <td className="p-3 text-right text-muted-foreground">{c.merma_porcentaje}%</td>
+                  <td className="p-3 text-right font-mono font-semibold text-pink-700">{CLP(directo(c))}</td>
+                  <td className="p-3">
+                    <button onClick={() => eliminar.mutate(c.id)} className="text-muted-foreground hover:text-destructive transition-colors" aria-label="Eliminar">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -923,7 +966,7 @@ function TabLiquidez() {
     queryKey: ["liquidez", mes],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("v_costo_liquidez")
+        .from("v_rentabilidad")
         .select("*")
         .gte("mes", `${mes}-01`)
         .lt("mes", primerDiaSigMes(mes));
@@ -933,10 +976,10 @@ function TabLiquidez() {
   });
 
   const chartData = liquidez
-    .filter((r) => r.costo_liquidez_total > 0)
+    .filter((r) => r.costo_total > 0)
     .map((r) => ({
       nombre: r.producto_nombre?.length > 14 ? r.producto_nombre.slice(0, 14) + "…" : r.producto_nombre,
-      cl: Number(r.costo_liquidez_total),
+      cl: Number(r.costo_total),
       precio: Number(r.precio_venta ?? 0),
       sugerido: Number(r.precio_sugerido_40pct ?? 0),
     }));
@@ -945,7 +988,7 @@ function TabLiquidez() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <p className="font-body text-sm text-muted-foreground">
-          {liquidez.length} planta(s) con costo de liquidez calculado
+          {liquidez.length} producto(s) con costo real calculado
         </p>
         <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="w-40 font-body text-sm" />
       </div>
@@ -954,7 +997,7 @@ function TabLiquidez() {
       {chartData.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="font-heading text-base">Costo de Liquidez vs Precio de Venta</CardTitle>
+            <CardTitle className="font-heading text-base">Costo real vs precio de venta</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="h-64">
@@ -964,18 +1007,18 @@ function TabLiquidez() {
                   <XAxis dataKey="nombre" tick={{ fontSize: 11 }} />
                   <YAxis tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} />
                   <Tooltip
-                    formatter={(v, name) => [CLP(v), name === "cl" ? "Costo Liquidez" : name === "precio" ? "Precio actual" : "Sugerido +40%"]}
+                    formatter={(v, name) => [CLP(v), name === "cl" ? "Costo real" : name === "precio" ? "Precio actual" : "Sugerido +40%"]}
                   />
-                  <Bar dataKey="cl" name="cl" fill="#16a34a" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="precio" name="precio" fill="#86efac" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="sugerido" name="sugerido" fill="#bbf7d0" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="cl" name="cl" fill="#f43f7a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="precio" name="precio" fill="#fbbf24" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="sugerido" name="sugerido" fill="#7dd3fc" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
             <div className="flex gap-4 justify-center text-xs font-body text-muted-foreground mt-2">
-              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-600 inline-block" /> Costo Liquidez</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-300 inline-block" /> Precio actual</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-100 inline-block" /> Sugerido (+40%)</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-pink-500 inline-block" /> Costo real</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-400 inline-block" /> Precio actual</span>
+              <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-sky-300 inline-block" /> Sugerido (+40%)</span>
             </div>
           </CardContent>
         </Card>
@@ -986,20 +1029,20 @@ function TabLiquidez() {
         <div className="space-y-2">{[1,2,3,4].map(i => <div key={i} className="h-14 bg-muted rounded animate-pulse" />)}</div>
       ) : liquidez.length === 0 ? (
         <div className="text-center py-16 space-y-2">
-          <p className="text-muted-foreground font-body">Sin datos de liquidez para este mes.</p>
-          <p className="text-xs text-muted-foreground font-body">Ingresa costos de viaje, costos fijos y costos por planta en las otras pestañas.</p>
+          <p className="text-muted-foreground font-body">Sin datos de rentabilidad para este mes.</p>
+          <p className="text-xs text-muted-foreground font-body">Ingresa costos por producto (y opcionalmente viajes y costos fijos) en las otras pestañas.</p>
         </div>
       ) : (
         <div className="rounded-xl border overflow-x-auto">
           <table className="w-full text-sm font-body min-w-[700px]">
-            <thead className="bg-green-50">
+            <thead className="bg-pink-50">
               <tr>
-                <th className="text-left p-3">Planta</th>
-                <th className="text-right p-3">Adquisición</th>
+                <th className="text-left p-3">Producto</th>
+                <th className="text-right p-3">Compra</th>
                 <th className="text-right p-3">Insumos</th>
                 <th className="text-right p-3">Viaje</th>
                 <th className="text-right p-3">Fijos</th>
-                <th className="text-right p-3 font-bold">CL Total</th>
+                <th className="text-right p-3 font-bold">Costo real</th>
                 <th className="text-right p-3">Precio actual</th>
                 <th className="text-right p-3">Margen</th>
                 <th className="text-right p-3">Sugerido +40%</th>
@@ -1007,21 +1050,21 @@ function TabLiquidez() {
             </thead>
             <tbody>
               {liquidez.map((r) => {
-                const margen = r.precio_venta && r.costo_liquidez_total
-                  ? ((r.precio_venta - r.costo_liquidez_total) / r.precio_venta * 100).toFixed(1)
+                const margen = r.precio_venta && r.costo_total
+                  ? ((r.precio_venta - r.costo_total) / r.precio_venta * 100).toFixed(1)
                   : null;
                 const margenOk = margen !== null && parseFloat(margen) >= 20;
                 const margenNeg = margen !== null && parseFloat(margen) < 0;
                 return (
                   <tr key={r.product_id} className="border-t hover:bg-muted/30">
                     <td className="p-3 font-medium">{r.producto_nombre}</td>
-                    <td className="p-3 text-right font-mono">{CLP(r.costo_adquisicion)}</td>
+                    <td className="p-3 text-right font-mono">{CLP(r.costo_compra)}</td>
                     <td className="p-3 text-right font-mono">{CLP(r.costo_insumos)}</td>
                     <td className="p-3 text-right font-mono">{CLP(r.costo_viaje_asignado)}</td>
                     <td className="p-3 text-right font-mono">{CLP(r.costo_fijo_asignado)}</td>
-                    <td className="p-3 text-right font-mono font-bold text-green-700">{CLP(r.costo_liquidez_total)}</td>
+                    <td className="p-3 text-right font-mono font-bold text-pink-700">{CLP(r.costo_total)}</td>
                     <td className="p-3 text-right font-mono">{CLP(r.precio_venta)}</td>
-                    <td className={`p-3 text-right font-semibold ${margenNeg ? "text-red-600" : margenOk ? "text-green-600" : "text-yellow-600"}`}>
+                    <td className={`p-3 text-right font-semibold ${margenNeg ? "text-red-600" : margenOk ? "text-pink-600" : "text-yellow-600"}`}>
                       {margen !== null ? `${margen}%` : "—"}
                     </td>
                     <td className="p-3 text-right font-mono text-blue-700 font-medium">{CLP(r.precio_sugerido_40pct)}</td>
@@ -1033,14 +1076,14 @@ function TabLiquidez() {
         </div>
       )}
 
-      {/* Alerta de plantas con margen negativo */}
-      {liquidez.some((r) => r.precio_venta < r.costo_liquidez_total) && (
+      {/* Alerta de productos con margen negativo */}
+      {liquidez.some((r) => Number(r.precio_venta) < Number(r.costo_total)) && (
         <div className="rounded-lg bg-red-50 border border-red-200 p-4 flex gap-3 items-start">
           <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
           <div className="font-body text-sm">
-            <p className="font-semibold text-red-700">Precio por debajo del costo de liquidez</p>
+            <p className="font-semibold text-red-700">Precio por debajo del costo real</p>
             <p className="text-red-600 text-xs mt-1">
-              {liquidez.filter((r) => r.precio_venta < r.costo_liquidez_total).map((r) => r.producto_nombre).join(", ")} — estás vendiendo con pérdida.
+              {liquidez.filter((r) => Number(r.precio_venta) < Number(r.costo_total)).map((r) => r.producto_nombre).join(", ")} — estás vendiendo con pérdida.
             </p>
           </div>
         </div>
@@ -1053,55 +1096,30 @@ function TabLiquidez() {
 // Página principal
 // ──────────────────────────────────────────────────────────
 export default function AdminFinancials() {
-  const { isAuthenticated, isLoadingAuth, logout } = useAuth();
-
-  if (isLoadingAuth) {
-    return <div className="max-w-5xl mx-auto px-6 py-12"><div className="h-32 bg-muted rounded-lg animate-pulse" /></div>;
-  }
-
-  if (!isAuthenticated) return <LoginForm />;
-
   return (
-    <div className="max-w-5xl mx-auto px-6 py-12">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-10 flex items-center justify-between">
-        <div>
-          <span className="font-mono text-xs tracking-widest uppercase text-primary mb-3 block">Administración</span>
-          <h1 className="font-heading text-4xl font-semibold tracking-tight">Finanzas</h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          <Link to="/admin/pedidos">
-            <Button variant="outline" className="font-body text-sm"><Package className="w-4 h-4 mr-2" />Pedidos</Button>
-          </Link>
-          <Link to="/admin/productos">
-            <Button variant="outline" className="font-body text-sm"><Leaf className="w-4 h-4 mr-2" />Productos</Button>
-          </Link>
-          <Link to="/admin/cupones">
-            <Button variant="outline" className="font-body text-sm"><Tag className="w-4 h-4 mr-2" />Cupones</Button>
-          </Link>
-          <Button variant="outline" onClick={logout} className="font-body text-sm">Cerrar sesión</Button>
-        </div>
-      </motion.div>
+    <div>
+      <AdminHeader title="Finanzas" />
 
-      <Tabs defaultValue="viajes" className="w-full">
-        <TabsList className="mb-6 bg-green-50 border border-green-200 h-auto p-1 flex flex-wrap gap-1">
-          <TabsTrigger value="viajes" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
-            <Car className="w-4 h-4" /> Viajes
+      <Tabs defaultValue="rentabilidad" className="w-full">
+        <TabsList className="mb-6 bg-pink-50 border border-pink-200 h-auto p-1 flex flex-wrap gap-1 w-fit">
+          <TabsTrigger value="rentabilidad" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4" /> Rentabilidad
+          </TabsTrigger>
+          <TabsTrigger value="productos" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
+            <Candy className="w-4 h-4" /> Costos por producto
           </TabsTrigger>
           <TabsTrigger value="fijos" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
             <DollarSign className="w-4 h-4" /> Costos fijos
           </TabsTrigger>
-          <TabsTrigger value="plantas" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
-            <Leaf className="w-4 h-4" /> Costos por planta
-          </TabsTrigger>
-          <TabsTrigger value="liquidez" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
-            <TrendingUp className="w-4 h-4" /> Liquidez
+          <TabsTrigger value="viajes" className="font-body text-sm data-[state=active]:bg-white data-[state=active]:shadow-sm flex items-center gap-1.5">
+            <Car className="w-4 h-4" /> Viajes de compra
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="viajes"><TabViajes /></TabsContent>
+        <TabsContent value="rentabilidad"><TabLiquidez /></TabsContent>
+        <TabsContent value="productos"><TabCostosProducto /></TabsContent>
         <TabsContent value="fijos"><TabCostosFijos /></TabsContent>
-        <TabsContent value="plantas"><TabCostosPlanta /></TabsContent>
-        <TabsContent value="liquidez"><TabLiquidez /></TabsContent>
+        <TabsContent value="viajes"><TabViajes /></TabsContent>
       </Tabs>
     </div>
   );

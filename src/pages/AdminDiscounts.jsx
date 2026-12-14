@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { supabase } from "@/api/supabaseClient";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/lib/AuthContext";
+import { AdminHeader } from "@/components/admin/AdminLayout";
 import { motion } from "framer-motion";
 import {
-  Plus, Trash2, Tag, Package, LogIn, ToggleLeft, ToggleRight,
+  Plus, Trash2, Tag, ToggleLeft, ToggleRight,
   CalendarClock, Users, Percent, Copy, Check
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
-import { Link } from "react-router-dom";
 
 const EMPTY_FORM = {
   code: "",
@@ -23,50 +22,6 @@ const EMPTY_FORM = {
   max_uses: "1",
   expires_at: "",
 };
-
-function LoginForm() {
-  const { login } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
-    try {
-      await login(email, password);
-    } catch {
-      setError("Credenciales incorrectas");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="max-w-sm mx-auto px-6 py-24">
-      <div className="text-center mb-8">
-        <LogIn className="w-10 h-10 text-primary mx-auto mb-4" />
-        <h1 className="font-heading text-2xl font-semibold">Acceso admin</h1>
-      </div>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-          <Label className="font-body text-sm">Email</Label>
-          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="font-body" />
-        </div>
-        <div className="space-y-2">
-          <Label className="font-body text-sm">Contraseña</Label>
-          <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="font-body" />
-        </div>
-        {error && <p className="text-sm text-destructive font-body">{error}</p>}
-        <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body">
-          {loading ? "Entrando..." : "Entrar"}
-        </Button>
-      </form>
-    </div>
-  );
-}
 
 function ProgressBar({ used, max }) {
   const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
@@ -105,7 +60,6 @@ function CopyButton({ text }) {
 
 export default function AdminDiscounts() {
   const queryClient = useQueryClient();
-  const { isAuthenticated, isLoadingAuth, logout } = useAuth();
   const { toast } = useToast();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -122,7 +76,6 @@ export default function AdminDiscounts() {
       if (error) throw error;
       return data;
     },
-    enabled: isAuthenticated,
   });
 
   const refetch = () => queryClient.invalidateQueries({ queryKey: ["discount-codes"] });
@@ -196,49 +149,14 @@ export default function AdminDiscounts() {
     return <Badge className="font-mono text-xs bg-primary/10 text-primary border-primary/20">Activo</Badge>;
   };
 
-  if (isLoadingAuth) {
-    return <div className="max-w-5xl mx-auto px-6 py-12"><div className="h-32 bg-muted rounded-lg animate-pulse" /></div>;
-  }
-
-  if (!isAuthenticated) return <LoginForm />;
-
   return (
-    <div className="max-w-5xl mx-auto px-6 py-12">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-10 flex items-center justify-between"
-      >
-        <div>
-          <span className="font-mono text-xs tracking-widest uppercase text-primary mb-3 block">Administración</span>
-          <h1 className="font-heading text-4xl font-semibold tracking-tight">Cupones de Descuento</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link to="/admin/productos">
-            <Button variant="outline" className="font-body text-sm">
-              <Package className="w-4 h-4 mr-2" />
-              Productos
-            </Button>
-          </Link>
-          <Link to="/admin/pedidos">
-            <Button variant="outline" className="font-body text-sm">
-              <Package className="w-4 h-4 mr-2" />
-              Pedidos
-            </Button>
-          </Link>
-          <Button
-            onClick={openDialog}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 font-body text-sm"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Nuevo cupón
-          </Button>
-          <Button variant="outline" onClick={logout} className="font-body text-sm">
-            Salir
-          </Button>
-        </div>
-      </motion.div>
+    <div>
+      <AdminHeader title="Cupones de descuento">
+        <Button onClick={openDialog} className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-full">
+          <Plus className="w-4 h-4 mr-2" />
+          Nuevo cupón
+        </Button>
+      </AdminHeader>
 
       {/* Stats */}
       {codes.length > 0 && (
@@ -386,7 +304,7 @@ export default function AdminDiscounts() {
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/\s/g, "") })}
                 className="font-mono text-base tracking-widest"
-                placeholder="PRIMAVERA20"
+                placeholder="DULCE10"
                 maxLength={20}
               />
               <p className="text-xs text-muted-foreground font-body">

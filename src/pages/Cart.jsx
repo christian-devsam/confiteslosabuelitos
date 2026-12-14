@@ -1,31 +1,64 @@
 import React, { useState, useEffect, lazy, Suspense } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "@/api/supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
+import confetti from "canvas-confetti";
 import {
-  Trash2, Minus, Plus, ShoppingBag, ArrowLeft,
-  CheckCircle, MessageCircle, CreditCard, Tag, X
+  Trash2, Minus, Plus, ArrowLeft, CreditCard, Tag, X, Store, Truck, Loader2, PartyPopper, AlertCircle,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useCart } from "../components/layout/AppLayout";
+import { useCart, WhatsAppIcon } from "../components/layout/AppLayout";
+import ProductImage from "../components/products/ProductImage";
 import { useToast } from "@/components/ui/use-toast";
-import { getShippingCost } from "@/lib/shippingCosts";
+import { useCategories } from "@/lib/useCategories";
+import { CLP, SITE, fullAddress, whatsappLink } from "@/lib/siteConfig";
 
-// Lazy load del mapa para no bloquear la carga inicial
 const AddressMapPicker = lazy(() => import("@/components/checkout/AddressMapPicker"));
 
-const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56931495038";
+const EMPTY_SHIPPING = { cost: 0, comuna: null, zona: null };
+
+const optionClass = (active) =>
+  `flex items-start gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all text-left w-full ${
+    active ? "border-primary bg-primary/5 shadow-[3px_3px_0_0_hsl(var(--primary))]" : "border-foreground/15 hover:border-foreground/40 bg-white"
+  }`;
+
+function fireConfetti() {
+  confetti({ particleCount: 140, spread: 90, origin: { y: 0.5 }, disableForReducedMotion: true });
+}
+
+function ResultScreen({ emoji, title, children }) {
+  return (
+    <div className="max-w-xl mx-auto px-6 py-20 text-center">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-white rounded-3xl p-10 sticker">
+        <span className="text-7xl block mb-4">{emoji}</span>
+        <h1 className="font-heading text-3xl font-bold mb-3">{title}</h1>
+        {children}
+      </motion.div>
+    </div>
+  );
+}
+
+function Summary({ children }) {
+  return (
+    <div className="bg-white rounded-3xl p-6 sticker h-fit lg:sticky lg:top-32">
+      <h3 className="font-heading text-xl font-bold mb-4">Resumen</h3>
+      {children}
+    </div>
+  );
+}
 
 export default function Cart() {
   const { cart, removeFromCart, updateQuantity, clearCart, cartTotal } = useCart();
+  const { bySlug } = useCategories();
   const { toast } = useToast();
-  const [step, setStep] = useState("cart");
+  const [params, setParams] = useSearchParams();
+  const paymentReturn = params.get("pago");
+
+  const [step, setStep] = useState("cart"); // cart | checkout | success
   const [submitting, setSubmitting] = useState(false);
-  const [mpReady, setMpReady] = useState(false);
+  const [result, setResult] = useState(null); // { orderId, method, mpError }
 
   const [form, setForm] = useState({
     customer_name: "",
@@ -35,121 +68,93 @@ export default function Cart() {
     delivery_method: "retiro_local",
     notes: "",
   });
-
   const [paymentMethod, setPaymentMethod] = useState("mercadopago");
-  const [shippingInfo, setShippingInfo] = useState({ cost: 0, comuna: null, zona: null });
+  const [shippingInfo, setShippingInfo] = useState(EMPTY_SHIPPING);
 
-  // Cupón de descuento
   const [couponInput, setCouponInput] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, percent }
-  const [couponStatus, setCouponStatus] = useState("idle"); // idle | loading | success | error
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState("");
 
-  const discountAmount = appliedCoupon
-    ? Math.round(cartTotal * appliedCoupon.percent / 100)
-    : 0;
-  const orderTotal = cartTotal + shippingInfo.cost - discountAmount;
+  const isDelivery = form.delivery_method === "despacho_domicilio";
+  const shippingCost = isDelivery ? shippingInfo.cost : 0;
+  const discountAmount = appliedCoupon ? Math.round((cartTotal * appliedCoupon.percent) / 100) : 0;
+  const orderTotal = cartTotal + shippingCost - discountAmount;
+
+  useEffect(() => {
+    if (paymentReturn === "exitoso") {
+      clearCart();
+      fireConfetti();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentReturn]);
 
   const applyCoupon = async () => {
     if (!couponInput.trim()) return;
-    setCouponStatus("loading");
+    setCouponLoading(true);
     setCouponError("");
-    const { data: percent, error } = await supabase.rpc("validate_discount_code", {
-      p_code: couponInput.trim(),
-    });
+    const { data: percent, error } = await supabase.rpc("validate_discount_code", { p_code: couponInput.trim() });
+    setCouponLoading(false);
     if (error || !percent) {
-      setCouponStatus("error");
       setCouponError("Código inválido, expirado o sin usos disponibles");
       return;
     }
     setAppliedCoupon({ code: couponInput.trim().toUpperCase(), percent });
-    setCouponStatus("success");
   };
 
   const removeCoupon = () => {
     setAppliedCoupon(null);
     setCouponInput("");
-    setCouponStatus("idle");
     setCouponError("");
   };
 
-  // Cargar el SDK de MercadoPago dinámicamente
-  useEffect(() => {
-    if (document.getElementById("mp-sdk")) { setMpReady(true); return; }
-    const script = document.createElement("script");
-    script.id = "mp-sdk";
-    script.src = "https://sdk.mercadopago.com/js/v2";
-    script.onload = () => setMpReady(true);
-    document.body.appendChild(script);
-  }, []);
-
-  const handleDeliveryChange = (v) => {
-    setForm((prev) => ({ ...prev, delivery_method: v, customer_address: "" }));
-    setShippingInfo({ cost: 0, comuna: null, zona: null });
+  const setDelivery = (method) => {
+    setForm((prev) => ({ ...prev, delivery_method: method, customer_address: "" }));
+    setShippingInfo(EMPTY_SHIPPING);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (form.delivery_method === "despacho_puente_alto" && !form.customer_address) {
-      toast({ title: "Ingresa tu dirección de entrega", variant: "destructive" });
-      return;
-    }
-    if (form.delivery_method === "despacho_puente_alto" && shippingInfo.zona === "fuera_de_cobertura") {
-      toast({ title: "Dirección fuera del área de cobertura", description: "Solo despachamos en la Región Metropolitana.", variant: "destructive" });
+    if (isDelivery && (!form.customer_address || !shippingInfo.comuna)) {
+      toast({
+        title: shippingInfo.zona === "fuera_de_cobertura" ? "Dirección fuera de cobertura" : "Busca tu dirección en el mapa",
+        description: shippingInfo.zona === "fuera_de_cobertura" ? "Solo despachamos en la Región Metropolitana." : "Escribe calle, número y comuna y presiona la lupa.",
+        variant: "destructive",
+      });
       return;
     }
 
     setSubmitting(true);
-
-    // Intentar canjear el cupón antes de crear el pedido (verificación atómica)
-    if (appliedCoupon) {
-      const { data: redeemed, error: redeemError } = await supabase.rpc("redeem_discount_code", {
-        p_code: appliedCoupon.code,
-      });
-      if (redeemError || !redeemed) {
-        toast({
-          title: "El código de descuento ya no está disponible",
-          description: "Fue agotado por otro usuario. El pedido continúa sin descuento.",
-          variant: "destructive",
-        });
-        setAppliedCoupon(null);
-        setCouponStatus("idle");
-      }
-    }
-
-    // Generar UUID en el cliente para no necesitar leer el pedido de vuelta (RLS)
     const orderId = crypto.randomUUID();
-
-    const orderItems = cart.map((item) => ({
-      product_id: item.product_id,
-      product_name: item.product_name,
-      quantity: item.quantity,
-      price: item.price,
+    const orderItems = cart.map((i) => ({
+      product_id: i.product_id,
+      product_name: i.product_name,
+      quantity: i.quantity,
+      price: i.price,
     }));
 
-    // 1. Crear pedido en Supabase (INSERT sin SELECT — el cliente anónimo no puede leer)
-    const { error: orderError } = await supabase
-      .from("orders")
-      .insert({
-        id: orderId,
-        ...form,
-        items: orderItems,
-        total: orderTotal,
-        status: "pendiente",
-        discount_code: appliedCoupon?.code || null,
-        discount_amount: discountAmount || 0,
-      });
+    // Los montos definitivos se recalculan en la base de datos (trigger prepare_order).
+    const { error: orderError } = await supabase.from("orders").insert({
+      id: orderId,
+      customer_name: form.customer_name.trim(),
+      customer_phone: form.customer_phone.trim(),
+      customer_email: form.customer_email.trim() || null,
+      customer_address: isDelivery ? `${form.customer_address}${shippingInfo.comuna ? ` (${shippingInfo.comuna})` : ""}` : null,
+      delivery_method: form.delivery_method,
+      payment_method: paymentMethod,
+      notes: form.notes.trim() || null,
+      items: orderItems,
+      shipping_cost: shippingCost,
+      discount_code: appliedCoupon?.code || null,
+    });
 
     if (orderError) {
-      toast({ title: "Error al crear el pedido", description: orderError.message, variant: "destructive" });
+      toast({ title: "No pudimos crear tu pedido", description: orderError.message, variant: "destructive" });
       setSubmitting(false);
       return;
     }
 
-    clearCart();
-
-    // Evento de conversión para Google Ads / GTM
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({
       event: "purchase",
@@ -157,377 +162,355 @@ export default function Cart() {
         transaction_id: orderId,
         value: orderTotal,
         currency: "CLP",
-        items: orderItems.map((item) => ({
-          item_name: item.product_name,
-          price: item.price,
-          quantity: item.quantity,
-        })),
+        items: orderItems.map((i) => ({ item_id: i.product_id, item_name: i.product_name, price: i.price, quantity: i.quantity })),
       },
     });
 
+    const shortId = orderId.slice(0, 8).toUpperCase();
+
     if (paymentMethod === "whatsapp") {
-      const itemsText = orderItems.map((i) => `• ${i.product_name} x${i.quantity}`).join("\n");
-      const msg = encodeURIComponent(
-        `Hola Camila! 🌿 Quiero hacer un pedido:\n\n${itemsText}\n\nSubtotal: $${cartTotal.toLocaleString("es-CL")} CLP\nEnvío: $${shippingInfo.cost.toLocaleString("es-CL")} CLP\nTotal: $${orderTotal.toLocaleString("es-CL")} CLP\nNombre: ${form.customer_name}\nTeléfono: ${form.customer_phone}\nEntrega: ${form.delivery_method === "retiro_local" ? "Retiro en tienda" : "Despacho a " + form.customer_address}`
-      );
-      window.open(`${WHATSAPP_URL}&text=${msg}`, "_blank");
+      const lines = orderItems.map((i) => `• ${i.product_name} x${i.quantity} — ${CLP(i.price * i.quantity)}`).join("\n");
+      const msg =
+        `¡Hola Los Abuelitos! 🍬 Quiero confirmar mi pedido *#${shortId}*:\n\n${lines}\n\n` +
+        `Subtotal: ${CLP(cartTotal)}\n` +
+        (shippingCost ? `Envío: ${CLP(shippingCost)}\n` : "") +
+        (discountAmount ? `Descuento (${appliedCoupon.code}): -${CLP(discountAmount)}\n` : "") +
+        `*Total: ${CLP(orderTotal)}*\n\n` +
+        `Nombre: ${form.customer_name}\nTeléfono: ${form.customer_phone}\n` +
+        `Entrega: ${isDelivery ? `Despacho a ${form.customer_address}` : `Retiro en tienda (${SITE.address})`}` +
+        (form.notes ? `\nNotas: ${form.notes}` : "");
+      window.open(whatsappLink(msg), "_blank");
+      clearCart();
+      setResult({ orderId, method: "whatsapp" });
       setStep("success");
       setSubmitting(false);
+      fireConfetti();
       return;
     }
 
-    // 2. Para MercadoPago: llamar Edge Function para crear preferencia dinámica
     try {
-      const { data: mpData, error: mpError } = await supabase.functions.invoke("create-mp-preference", {
-        body: {
-          order_id: orderId,
-          items: orderItems,
-          shipping_cost: shippingInfo.cost,
-          discount_amount: discountAmount,
-          customer: {
-            name: form.customer_name,
-            email: form.customer_email || "cliente@plantasdecamila.cl",
-            phone: form.customer_phone,
-          },
-        },
-      });
-
-      if (mpError || !mpData?.init_point) {
-        console.error("Error Edge Function MP:", mpError || mpData);
-        toast({
-          title: "Error al conectar con MercadoPago",
-          description: "El pedido fue guardado. Contáctanos por WhatsApp para coordinar el pago.",
-          variant: "destructive",
-        });
-        setSubmitting(false);
-        return;
-      }
-
-      // En móvil window.open queda bloqueado — redirigir en la misma pestaña
-      const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-      if (isMobile) {
-        window.location.href = mpData.init_point;
-      } else {
-        window.open(mpData.init_point, "_blank");
-      }
+      const { data, error } = await supabase.functions.invoke("create-mp-preference", { body: { order_id: orderId } });
+      if (error || !data?.init_point) throw error || new Error(data?.error || "Sin init_point");
+      // El carrito se vacía al volver con ?pago=exitoso (si el pago falla, sigue disponible).
+      window.location.href = data.init_point;
     } catch (err) {
-      console.error("Error MercadoPago:", err);
-      toast({
-        title: "Error al conectar con MercadoPago",
-        description: "El pedido fue guardado. Contáctanos por WhatsApp para coordinar el pago.",
-        variant: "destructive",
-      });
+      console.error("MercadoPago:", err);
+      clearCart();
+      setResult({ orderId, method: "mercadopago", mpError: true });
+      setStep("success");
       setSubmitting(false);
-      return;
     }
-
-    setStep("success");
-    setSubmitting(false);
   };
 
-  if (step === "success") {
-    return (
-      <div className="max-w-xl mx-auto px-6 py-24 text-center">
-        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-          <CheckCircle className="w-16 h-16 text-primary mx-auto mb-6" />
-          <h1 className="font-heading text-3xl font-semibold mb-4">¡Pedido recibido!</h1>
-          <p className="font-body text-muted-foreground mb-8 leading-relaxed">
-            {paymentMethod === "mercadopago"
-              ? "Se abrió MercadoPago para completar tu pago. ¡Gracias por comprar en Plantas de Camila! 🌿"
-              : "Se abrió WhatsApp para coordinar tu pedido con Camila. ¡Gracias! 🌿"}
+  // ── Vuelta desde MercadoPago ──────────────────────────────
+  if (paymentReturn) {
+    const clear = () => setParams({}, { replace: true });
+    if (paymentReturn === "exitoso") {
+      return (
+        <ResultScreen emoji="🎉" title="¡Pago recibido!">
+          <p className="font-body text-muted-foreground mb-8">
+            Gracias por tu compra. Te contactaremos por WhatsApp para coordinar la entrega. ¡Que lo disfrutes!
           </p>
-          <Link to="/catalogo">
-            <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-              Seguir comprando
-            </Button>
+          <Link to="/catalogo" onClick={clear} className="inline-flex bg-primary text-white font-heading px-6 h-12 items-center rounded-full sticker sticker-hover">
+            Seguir comprando
           </Link>
-        </motion.div>
-      </div>
+        </ResultScreen>
+      );
+    }
+    return (
+      <ResultScreen emoji={paymentReturn === "pendiente" ? "⏳" : "😕"} title={paymentReturn === "pendiente" ? "Pago pendiente" : "El pago no se completó"}>
+        <p className="font-body text-muted-foreground mb-8">
+          {paymentReturn === "pendiente"
+            ? "Tu pago está en proceso. Te avisaremos apenas se confirme."
+            : "No te preocupes, tu carrito sigue aquí. Puedes intentarlo otra vez o pedir por WhatsApp."}
+        </p>
+        <div className="flex flex-wrap gap-3 justify-center">
+          <button onClick={clear} className="inline-flex bg-primary text-white font-heading px-6 h-12 items-center rounded-full sticker sticker-hover">
+            Volver al carrito
+          </button>
+          <a href={whatsappLink("¡Hola! Tuve un problema al pagar mi pedido en la web 🍬")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 bg-[#25D366] text-white font-heading px-6 h-12 rounded-full sticker sticker-hover">
+            <WhatsAppIcon className="w-4 h-4" /> WhatsApp
+          </a>
+        </div>
+      </ResultScreen>
+    );
+  }
+
+  // ── Pedido creado ─────────────────────────────────────────
+  if (step === "success" && result) {
+    const shortId = result.orderId.slice(0, 8).toUpperCase();
+    return (
+      <ResultScreen emoji={result.mpError ? "🙈" : "🍬"} title={result.mpError ? "Pedido guardado" : "¡Pedido recibido!"}>
+        <p className="font-body text-sm text-muted-foreground mb-2">Número de pedido</p>
+        <p className="font-heading text-2xl font-bold tracking-widest mb-5">#{shortId}</p>
+        <p className="font-body text-muted-foreground mb-8 leading-relaxed">
+          {result.mpError
+            ? "Guardamos tu pedido, pero no pudimos conectar con MercadoPago. Escríbenos por WhatsApp y coordinamos el pago."
+            : "Se abrió WhatsApp con el detalle de tu pedido. Envía el mensaje y te confirmamos en un ratito. ¡Gracias!"}
+        </p>
+        <div className="flex flex-wrap gap-3 justify-center">
+          {result.mpError && (
+            <a href={whatsappLink(`¡Hola! Quiero pagar mi pedido #${shortId} 🍬`)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 bg-[#25D366] text-white font-heading px-6 h-12 rounded-full sticker sticker-hover">
+              <WhatsAppIcon className="w-4 h-4" /> Coordinar pago
+            </a>
+          )}
+          <Link to="/catalogo" className="inline-flex bg-primary text-white font-heading px-6 h-12 items-center rounded-full sticker sticker-hover">
+            Seguir comprando
+          </Link>
+        </div>
+      </ResultScreen>
     );
   }
 
   if (cart.length === 0) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-24 text-center">
-        <ShoppingBag className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
-        <h1 className="font-heading text-3xl font-semibold mb-4">Carrito vacío</h1>
-        <p className="font-body text-muted-foreground mb-8">Explora nuestro catálogo y agrega productos</p>
-        <Link to="/catalogo">
-          <Button className="bg-primary text-primary-foreground hover:bg-primary/90">Ver catálogo</Button>
+      <ResultScreen emoji="🫙" title="Tu frasco está vacío">
+        <p className="font-body text-muted-foreground mb-8">Llénalo con chocolates, gomitas y todo lo que se te antoje.</p>
+        <Link to="/catalogo" className="inline-flex bg-primary text-white font-heading px-6 h-12 items-center rounded-full sticker sticker-hover">
+          Ver dulces
         </Link>
-      </div>
+      </ResultScreen>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-12">
-      <Link to="/catalogo" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground font-body text-sm mb-8 transition-colors">
-        <ArrowLeft className="w-4 h-4" />
-        Seguir comprando
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+      <Link to="/catalogo" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground font-heading text-sm mb-6">
+        <ArrowLeft className="w-4 h-4" /> Seguir comprando
       </Link>
 
-      <h1 className="font-heading text-4xl font-semibold tracking-tight mb-10">
-        {step === "cart" ? "Tu carrito" : "Finalizar pedido"}
-      </h1>
+      <div className="flex items-center gap-3 mb-8 font-heading">
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mr-auto">{step === "cart" ? "Tu carrito" : "Finalizar pedido"}</h1>
+        <span className={`hidden sm:inline px-3 py-1 rounded-full text-sm ${step === "cart" ? "bg-foreground text-background" : "bg-muted"}`}>1. Carrito</span>
+        <span className={`hidden sm:inline px-3 py-1 rounded-full text-sm ${step === "checkout" ? "bg-foreground text-background" : "bg-muted"}`}>2. Datos y pago</span>
+      </div>
 
       {step === "cart" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-          <div className="lg:col-span-2 space-y-4">
-            <AnimatePresence>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 space-y-3">
+            <AnimatePresence initial={false}>
               {cart.map((item) => (
                 <motion.div
                   key={item.product_id}
                   layout
-                  exit={{ opacity: 0, x: -20 }}
-                  className="flex gap-4 p-4 border rounded-lg bg-card"
+                  exit={{ opacity: 0, x: -40 }}
+                  className="flex gap-4 p-3 sm:p-4 rounded-3xl bg-white border-2 border-foreground/10"
                 >
-                  <div className="w-20 h-20 rounded-md overflow-hidden bg-muted shrink-0">
-                    {(item.image_url || item.images?.[0]) && (
-                      <img src={item.images?.[0] || item.image_url} alt={item.product_name} className="w-full h-full object-cover" />
-                    )}
-                  </div>
+                  <Link to={`/producto/${item.product_id}`} className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-muted shrink-0">
+                    <ProductImage src={item.image_url} alt={item.product_name} category={bySlug[item.category]} />
+                  </Link>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-heading text-base font-medium truncate">{item.product_name}</h3>
-                    <p className="font-body text-sm text-muted-foreground">${item.price?.toLocaleString("es-CL")} c/u</p>
-                    <div className="flex items-center gap-2 mt-2">
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateQuantity(item.product_id, item.quantity - 1)}>
-                        <Minus className="w-3 h-3" />
-                      </Button>
-                      <span className="font-mono text-sm w-6 text-center">{item.quantity}</span>
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateQuantity(item.product_id, item.quantity + 1)}>
-                        <Plus className="w-3 h-3" />
-                      </Button>
+                    <h3 className="font-heading text-lg font-semibold leading-tight truncate">{item.product_name}</h3>
+                    <p className="font-body text-sm text-muted-foreground">{CLP(item.price)} c/u</p>
+                    <div className="flex items-center mt-2 bg-muted rounded-full w-fit">
+                      <button className="w-8 h-8 flex items-center justify-center" onClick={() => updateQuantity(item.product_id, item.quantity - 1)} aria-label="Restar">
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="font-heading w-6 text-center">{item.quantity}</span>
+                      <button
+                        className="w-8 h-8 flex items-center justify-center disabled:opacity-30"
+                        onClick={() => updateQuantity(item.product_id, item.quantity + 1)}
+                        disabled={typeof item.stock === "number" && item.stock > 0 && item.quantity >= item.stock}
+                        aria-label="Sumar"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                   <div className="flex flex-col items-end justify-between">
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => removeFromCart(item.product_id)}>
+                    <button className="text-muted-foreground hover:text-destructive p-1" onClick={() => removeFromCart(item.product_id)} aria-label="Quitar">
                       <Trash2 className="w-4 h-4" />
-                    </Button>
-                    <span className="font-heading text-base font-semibold">${(item.price * item.quantity).toLocaleString("es-CL")}</span>
+                    </button>
+                    <span className="font-heading text-lg font-bold">{CLP(item.price * item.quantity)}</span>
                   </div>
                 </motion.div>
               ))}
             </AnimatePresence>
           </div>
 
-          <div className="border rounded-lg p-6 bg-card h-fit sticky top-24">
-            <h3 className="font-heading text-lg font-semibold mb-6">Resumen</h3>
-            <div className="space-y-3 mb-6">
-              {cart.map((item) => (
-                <div key={item.product_id} className="flex justify-between font-body text-sm">
-                  <span className="text-muted-foreground truncate mr-2">{item.product_name} x{item.quantity}</span>
-                  <span>${(item.price * item.quantity).toLocaleString("es-CL")}</span>
-                </div>
-              ))}
+          <Summary>
+            <div className="flex justify-between font-body text-muted-foreground mb-2">
+              <span>Productos ({cart.reduce((s, i) => s + i.quantity, 0)})</span>
+              <span>{CLP(cartTotal)}</span>
             </div>
-            <div className="border-t pt-4 flex justify-between">
-              <span className="font-heading text-lg font-semibold">Total</span>
-              <span className="font-heading text-lg font-semibold text-primary">${cartTotal.toLocaleString("es-CL")}</span>
+            <p className="font-body text-xs text-muted-foreground mb-4">Envío y cupones se calculan en el siguiente paso.</p>
+            <div className="border-t-2 border-dashed pt-4 flex justify-between font-heading text-2xl font-bold">
+              <span>Total</span>
+              <span className="text-primary">{CLP(cartTotal)}</span>
             </div>
-            <Button onClick={() => setStep("checkout")} className="w-full mt-6 bg-primary text-primary-foreground hover:bg-primary/90 font-body">
+            <button onClick={() => setStep("checkout")} className="w-full mt-6 h-14 bg-primary text-white font-heading text-lg font-semibold rounded-full sticker sticker-hover">
               Continuar
-            </Button>
-          </div>
+            </button>
+          </Summary>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-          <div className="lg:col-span-2 space-y-6">
-            {/* Datos del cliente */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="font-body text-sm">Nombre *</Label>
-                <Input required value={form.customer_name} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} className="font-body" />
-              </div>
-              <div className="space-y-2">
-                <Label className="font-body text-sm">Teléfono *</Label>
-                <Input required value={form.customer_phone} onChange={(e) => setForm({ ...form, customer_phone: e.target.value })} className="font-body" />
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <Label className="font-body text-sm">Email</Label>
-                <Input type="email" value={form.customer_email} onChange={(e) => setForm({ ...form, customer_email: e.target.value })} className="font-body" />
-              </div>
-            </div>
-
-            {/* Método de entrega */}
-            <div className="space-y-3">
-              <Label className="font-body text-sm">Método de entrega</Label>
-              <RadioGroup value={form.delivery_method} onValueChange={handleDeliveryChange}>
-                <div className="flex items-center gap-3 p-4 border rounded-lg cursor-pointer hover:bg-muted/50">
-                  <RadioGroupItem value="retiro_local" id="retiro" />
-                  <Label htmlFor="retiro" className="font-body text-sm cursor-pointer flex-1">
-                    <span className="font-medium">Retiro en tienda</span>
-                    <span className="block text-xs text-muted-foreground mt-0.5">Domingo Tocornal #1175, Puente Alto · Sin costo</span>
-                  </Label>
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 space-y-8">
+            <section className="bg-white rounded-3xl p-6 border-2 border-foreground/10">
+              <h2 className="font-heading text-xl font-bold mb-4">👋 Tus datos</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Nombre *</Label>
+                  <Input required autoComplete="name" value={form.customer_name} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} />
                 </div>
-                <div className="flex items-center gap-3 p-4 border rounded-lg cursor-pointer hover:bg-muted/50">
-                  <RadioGroupItem value="despacho_puente_alto" id="despacho" />
-                  <Label htmlFor="despacho" className="font-body text-sm cursor-pointer flex-1">
-                    <span className="font-medium">Despacho a domicilio</span>
-                    <span className="block text-xs text-muted-foreground mt-0.5">Región Metropolitana · costo según comuna</span>
-                  </Label>
+                <div className="space-y-1.5">
+                  <Label>Teléfono / WhatsApp *</Label>
+                  <Input required type="tel" autoComplete="tel" placeholder="+56 9 ..." value={form.customer_phone} onChange={(e) => setForm({ ...form, customer_phone: e.target.value })} />
                 </div>
-              </RadioGroup>
-            </div>
-
-            {/* Mapa de dirección (solo si es despacho) */}
-            {form.delivery_method === "despacho_puente_alto" && (
-              <div className="space-y-2">
-                <Label className="font-body text-sm">Busca tu dirección en el mapa *</Label>
-                <Suspense fallback={<div className="h-64 bg-muted rounded-xl animate-pulse" />}>
-                  <AddressMapPicker
-                    value={form.customer_address}
-                    onChange={(addr) => setForm((prev) => ({ ...prev, customer_address: addr }))}
-                    onShippingChange={(info) => setShippingInfo(info)}
-                  />
-                </Suspense>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>Email {paymentMethod === "mercadopago" && <span className="text-muted-foreground font-normal">(para tu comprobante)</span>}</Label>
+                  <Input type="email" autoComplete="email" value={form.customer_email} onChange={(e) => setForm({ ...form, customer_email: e.target.value })} />
+                </div>
               </div>
-            )}
+            </section>
 
-            <div className="space-y-2">
-              <Label className="font-body text-sm">Notas adicionales</Label>
-              <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="font-body" placeholder="Indicaciones especiales, referencias del lugar..." />
-            </div>
+            <section className="bg-white rounded-3xl p-6 border-2 border-foreground/10">
+              <h2 className="font-heading text-xl font-bold mb-4">📦 ¿Cómo lo recibes?</h2>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <button type="button" className={optionClass(!isDelivery)} onClick={() => setDelivery("retiro_local")}>
+                  <Store className="w-6 h-6 text-primary shrink-0" />
+                  <span>
+                    <span className="block font-heading font-semibold">Retiro en tienda · Gratis</span>
+                    <span className="block font-body text-xs text-muted-foreground mt-0.5">{fullAddress}</span>
+                  </span>
+                </button>
+                <button type="button" className={optionClass(isDelivery)} onClick={() => setDelivery("despacho_domicilio")}>
+                  <Truck className="w-6 h-6 text-primary shrink-0" />
+                  <span>
+                    <span className="block font-heading font-semibold">Despacho a domicilio</span>
+                    <span className="block font-body text-xs text-muted-foreground mt-0.5">Región Metropolitana · según comuna</span>
+                  </span>
+                </button>
+              </div>
+
+              {isDelivery && (
+                <div className="mt-5 space-y-2">
+                  <Label>Busca tu dirección *</Label>
+                  <Suspense fallback={<div className="h-64 bg-muted rounded-2xl animate-pulse" />}>
+                    <AddressMapPicker
+                      value={form.customer_address}
+                      onChange={(addr) => setForm((prev) => ({ ...prev, customer_address: addr }))}
+                      onShippingChange={setShippingInfo}
+                    />
+                  </Suspense>
+                </div>
+              )}
+
+              <div className="space-y-1.5 mt-5">
+                <Label>Notas para el pedido</Label>
+                <Textarea
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder="Ej: es para regalo, ¿pueden agregar una tarjeta? / depto 302 / horario de entrega..."
+                />
+              </div>
+            </section>
           </div>
 
-          {/* Panel de resumen y pago */}
-          <div className="border rounded-lg p-6 bg-card h-fit sticky top-24">
-            <h3 className="font-heading text-lg font-semibold mb-4">Resumen</h3>
-            <div className="space-y-2 mb-4">
+          <Summary>
+            <div className="space-y-2 mb-4 max-h-48 overflow-y-auto">
               {cart.map((item) => (
-                <div key={item.product_id} className="flex justify-between font-body text-sm">
-                  <span className="text-muted-foreground truncate mr-2">{item.product_name} x{item.quantity}</span>
-                  <span>${(item.price * item.quantity).toLocaleString("es-CL")}</span>
+                <div key={item.product_id} className="flex justify-between font-body text-sm gap-2">
+                  <span className="text-muted-foreground truncate">{item.product_name} x{item.quantity}</span>
+                  <span>{CLP(item.price * item.quantity)}</span>
                 </div>
               ))}
             </div>
 
-            {/* Cupón de descuento */}
-            <div className="border-t pt-4 pb-3">
+            {/* Cupón */}
+            <div className="border-t-2 border-dashed pt-4 pb-3">
               {appliedCoupon ? (
-                <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-                  <span className="font-body text-sm text-green-700 flex items-center gap-1.5">
-                    <Tag className="w-3.5 h-3.5" />
-                    {appliedCoupon.code} — {appliedCoupon.percent}% off
+                <div className="flex items-center justify-between bg-accent rounded-xl px-3 py-2">
+                  <span className="font-heading text-sm text-accent-foreground flex items-center gap-1.5">
+                    <Tag className="w-4 h-4" /> {appliedCoupon.code} · {appliedCoupon.percent}% off
                   </span>
-                  <button onClick={removeCoupon} className="text-muted-foreground hover:text-destructive transition-colors">
-                    <X className="w-3.5 h-3.5" />
+                  <button type="button" onClick={removeCoupon} className="text-muted-foreground hover:text-destructive" aria-label="Quitar cupón">
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
                 <div className="space-y-1.5">
                   <div className="flex gap-2">
                     <Input
-                      placeholder="Código de descuento"
+                      placeholder="¿Tienes un cupón?"
                       value={couponInput}
                       onChange={(e) => {
                         setCouponInput(e.target.value.toUpperCase());
                         setCouponError("");
                       }}
                       onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), applyCoupon())}
-                      className="font-body text-xs h-8"
-                      disabled={couponStatus === "loading"}
+                      className="h-10 uppercase"
+                      disabled={couponLoading}
                     />
-                    <Button
+                    <button
                       type="button"
-                      variant="outline"
-                      size="sm"
                       onClick={applyCoupon}
-                      disabled={couponStatus === "loading" || !couponInput.trim()}
-                      className="font-body text-xs h-8 shrink-0"
+                      disabled={couponLoading || !couponInput.trim()}
+                      className="shrink-0 px-4 h-10 rounded-xl border-2 border-foreground font-heading text-sm disabled:opacity-40"
                     >
-                      {couponStatus === "loading" ? (
-                        <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        "Aplicar"
-                      )}
-                    </Button>
+                      {couponLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Aplicar"}
+                    </button>
                   </div>
-                  {couponError && (
-                    <p className="text-xs text-destructive font-body">{couponError}</p>
-                  )}
+                  {couponError && <p className="text-xs text-destructive font-body">{couponError}</p>}
                 </div>
               )}
             </div>
 
-            <div className="border-t pt-4 space-y-2 mb-6">
-              <div className="flex justify-between font-body text-sm text-muted-foreground">
+            <div className="border-t-2 border-dashed pt-4 space-y-2 mb-5 font-body text-sm">
+              <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal</span>
-                <span>${cartTotal.toLocaleString("es-CL")}</span>
+                <span>{CLP(cartTotal)}</span>
               </div>
-              {form.delivery_method === "despacho_puente_alto" && shippingInfo.cost > 0 && (
-                <div className="flex justify-between font-body text-sm text-muted-foreground">
-                  <span>Envío{shippingInfo.comuna ? ` (${shippingInfo.comuna})` : ""}</span>
-                  <span>${shippingInfo.cost.toLocaleString("es-CL")}</span>
-                </div>
-              )}
-              {form.delivery_method === "despacho_puente_alto" && shippingInfo.cost === 0 && shippingInfo.comuna && (
-                <div className="flex justify-between font-body text-sm text-green-700">
-                  <span>Envío ({shippingInfo.comuna})</span>
-                  <span>Gratis</span>
-                </div>
-              )}
+              <div className="flex justify-between text-muted-foreground">
+                <span>Envío{isDelivery && shippingInfo.comuna ? ` (${shippingInfo.comuna})` : ""}</span>
+                <span>{!isDelivery ? "Gratis (retiro)" : shippingInfo.comuna ? (shippingCost ? CLP(shippingCost) : "Gratis") : "—"}</span>
+              </div>
               {discountAmount > 0 && (
-                <div className="flex justify-between font-body text-sm text-green-700 font-medium">
+                <div className="flex justify-between text-emerald-700 font-semibold">
                   <span>Descuento ({appliedCoupon.percent}%)</span>
-                  <span>-${discountAmount.toLocaleString("es-CL")}</span>
+                  <span>-{CLP(discountAmount)}</span>
                 </div>
               )}
-              <div className="flex justify-between pt-2 border-t">
-                <span className="font-heading text-lg font-semibold">Total</span>
-                <span className="font-heading text-lg font-semibold text-primary">${orderTotal.toLocaleString("es-CL")}</span>
+              <div className="flex justify-between pt-2 font-heading text-2xl font-bold">
+                <span>Total</span>
+                <span className="text-primary">{CLP(orderTotal)}</span>
               </div>
             </div>
 
-            {/* Método de pago */}
-            <div className="mb-4">
-              <p className="font-body text-xs text-muted-foreground mb-2 font-medium uppercase tracking-wide">Método de pago</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("mercadopago")}
-                  className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 text-xs font-body font-medium transition-all ${
-                    paymentMethod === "mercadopago"
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-border text-muted-foreground hover:border-primary/40"
-                  }`}
-                >
-                  <CreditCard className="w-5 h-5" />
-                  MercadoPago
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("whatsapp")}
-                  className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 text-xs font-body font-medium transition-all ${
-                    paymentMethod === "whatsapp"
-                      ? "border-green-500 bg-green-50 text-green-700"
-                      : "border-border text-muted-foreground hover:border-green-400"
-                  }`}
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  WhatsApp
-                </button>
-              </div>
+            <p className="font-heading text-sm font-semibold mb-2">¿Cómo quieres pagar?</p>
+            <div className="grid grid-cols-2 gap-2 mb-5">
+              <button type="button" onClick={() => setPaymentMethod("mercadopago")} className={`flex flex-col items-center gap-1 p-3 rounded-2xl border-2 font-heading text-sm transition ${paymentMethod === "mercadopago" ? "border-sky-500 bg-sky-50 text-sky-700" : "border-foreground/15"}`}>
+                <CreditCard className="w-5 h-5" /> MercadoPago
+              </button>
+              <button type="button" onClick={() => setPaymentMethod("whatsapp")} className={`flex flex-col items-center gap-1 p-3 rounded-2xl border-2 font-heading text-sm transition ${paymentMethod === "whatsapp" ? "border-[#25D366] bg-green-50 text-green-700" : "border-foreground/15"}`}>
+                <WhatsAppIcon className="w-5 h-5" /> WhatsApp
+              </button>
             </div>
 
-            <Button
+            <button
               type="submit"
               disabled={submitting}
-              className={`w-full font-body ${
-                paymentMethod === "mercadopago"
-                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                  : "bg-green-600 text-white hover:bg-green-700"
+              className={`w-full h-14 flex items-center justify-center gap-2 font-heading text-lg font-semibold rounded-full sticker sticker-hover text-white disabled:opacity-70 ${
+                paymentMethod === "mercadopago" ? "bg-sky-500" : "bg-[#25D366]"
               }`}
             >
-              {submitting
-                ? "Procesando..."
-                : paymentMethod === "mercadopago"
-                ? "Pagar con MercadoPago"
-                : "Pedir por WhatsApp"}
-            </Button>
-            <Button type="button" variant="ghost" onClick={() => setStep("cart")} className="w-full mt-2 font-body text-sm">
-              Volver al carrito
-            </Button>
-          </div>
+              {submitting ? (
+                <><Loader2 className="w-5 h-5 animate-spin" /> Procesando...</>
+              ) : paymentMethod === "mercadopago" ? (
+                <><CreditCard className="w-5 h-5" /> Pagar {CLP(orderTotal)}</>
+              ) : (
+                <><PartyPopper className="w-5 h-5" /> Pedir por WhatsApp</>
+              )}
+            </button>
+            {paymentMethod === "whatsapp" && (
+              <p className="flex gap-1.5 font-body text-xs text-muted-foreground mt-3">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> Coordinaremos el pago (transferencia o efectivo al retirar) por WhatsApp.
+              </p>
+            )}
+            <button type="button" onClick={() => setStep("cart")} className="w-full mt-3 font-heading text-sm text-muted-foreground hover:text-foreground">
+              ← Volver al carrito
+            </button>
+          </Summary>
         </form>
       )}
     </div>
