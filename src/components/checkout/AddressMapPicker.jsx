@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search, MapPin, AlertCircle, CheckCircle2 } from "lucide-react";
 import { COMUNAS_RM, getShippingCost } from "@/lib/shippingCosts";
+import { SITE } from "@/lib/siteConfig";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 
@@ -15,11 +16,11 @@ L.Icon.Default.mergeOptions({
   shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
 });
 
-const TIENDA = { lat: -33.6167, lng: -70.5667, label: "Plantas de Camila · Puente Alto" };
+const TIENDA = { lat: SITE.location.lat, lng: SITE.location.lng, label: `${SITE.fullName} · ${SITE.commune}` };
 
-// Icono verde para la tienda
+// Icono rojo para la tienda
 const storeIcon = new L.Icon({
-  iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png",
+  iconUrl: "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png",
   shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
   iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41],
 });
@@ -166,7 +167,7 @@ export default function AddressMapPicker({ value, onChange, onShippingChange }) 
       )}
 
       {/* Mapa Leaflet */}
-      <div className="rounded-xl overflow-hidden border" style={{ height: 260 }}>
+      <div className="rounded-2xl overflow-hidden border-2" style={{ height: 260 }}>
         <MapContainer
           center={[TIENDA.lat, TIENDA.lng]}
           zoom={10}
@@ -184,17 +185,17 @@ export default function AddressMapPicker({ value, onChange, onShippingChange }) 
           <Circle
             center={[TIENDA.lat, TIENDA.lng]}
             radius={50000}
-            pathOptions={{ color: "#16a34a", fillColor: "#16a34a", fillOpacity: 0.05, weight: 1.5, dashArray: "6 4" }}
+            pathOptions={{ color: "#f43f7a", fillColor: "#f43f7a", fillOpacity: 0.05, weight: 1.5, dashArray: "6 4" }}
           />
 
           {/* Marcador de la tienda */}
           <Marker position={[TIENDA.lat, TIENDA.lng]} icon={storeIcon}>
             <Popup>
-              <strong>🌿 Plantas de Camila</strong>
+              <strong>🍬 {SITE.fullName}</strong>
               <br />
-              Domingo Tocornal #1175
+              {SITE.address}
               <br />
-              Puente Alto
+              {SITE.commune}
             </Popup>
           </Marker>
 
@@ -212,7 +213,7 @@ export default function AddressMapPicker({ value, onChange, onShippingChange }) 
 
       <p className="text-xs font-body text-muted-foreground flex items-center gap-1.5">
         <MapPin className="w-3 h-3 text-primary shrink-0" />
-        El círculo verde indica nuestra área de cobertura. Escribe tu dirección y presiona
+        El círculo rosado indica nuestra área de cobertura. Escribe tu dirección y presiona
         <Search className="w-3 h-3 inline" /> para verificar el costo de envío.
       </p>
     </div>

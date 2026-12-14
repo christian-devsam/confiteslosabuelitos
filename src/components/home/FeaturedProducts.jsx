@@ -2,55 +2,43 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import ProductCard from "../products/ProductCard";
+import ProductCard, { ProductCardSkeleton } from "../products/ProductCard";
+import { useCategories } from "@/lib/useCategories";
 
-export default function FeaturedProducts({ products, isLoading }) {
-  if (isLoading) {
-    return (
-      <section className="max-w-7xl mx-auto px-6 py-24">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="animate-pulse">
-              <div className="aspect-[4/5] bg-muted rounded-lg mb-4" />
-              <div className="h-4 bg-muted rounded w-3/4 mb-2" />
-              <div className="h-4 bg-muted rounded w-1/2" />
-            </div>
-          ))}
-        </div>
-      </section>
-    );
-  }
+/** Grilla de productos para la portada (destacados u ofertas). */
+export default function FeaturedProducts({
+  products,
+  isLoading,
+  kicker = "Los regalones de la casa",
+  title = "Favoritos",
+  link = "/catalogo",
+  className = "",
+}) {
+  const { bySlug } = useCategories();
 
-  if (!products?.length) return null;
+  if (!isLoading && !products?.length) return null;
 
   return (
-    <section className="max-w-7xl mx-auto px-6 py-24">
+    <section className={`max-w-7xl mx-auto px-6 py-16 ${className}`}>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        className="flex items-end justify-between mb-12"
+        className="flex flex-wrap items-end justify-between gap-4 mb-10"
       >
         <div>
-          <span className="font-mono text-xs tracking-widest uppercase text-primary mb-3 block">
-            Selección especial
-          </span>
-          <h2 className="font-heading text-4xl md:text-5xl font-semibold tracking-tight">
-            Destacados
-          </h2>
+          <span className="font-script text-2xl text-primary">{kicker}</span>
+          <h2 className="font-heading text-4xl md:text-5xl font-bold tracking-tight">{title}</h2>
         </div>
-        <Link to="/catalogo">
-          <Button variant="ghost" className="font-body text-sm text-muted-foreground hover:text-primary">
-            Ver todo <ArrowRight className="w-4 h-4 ml-1" />
-          </Button>
+        <Link to={link} className="inline-flex items-center gap-1.5 font-heading font-semibold hover:text-primary">
+          Ver todos <ArrowRight className="w-4 h-4" />
         </Link>
       </motion.div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8">
-        {products.slice(0, 4).map((product, i) => (
-          <ProductCard key={product.id} product={product} index={i} />
-        ))}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+        {isLoading
+          ? [...Array(4)].map((_, i) => <ProductCardSkeleton key={i} />)
+          : products.map((p, i) => <ProductCard key={p.id} product={p} category={bySlug[p.category]} index={i} />)}
       </div>
     </section>
   );

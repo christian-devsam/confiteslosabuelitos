@@ -1,79 +1,85 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { MapPin, Phone, Clock, MessageCircle } from "lucide-react";
-
-const LOGO_URL = "https://media.base44.com/images/public/69c531a8a8f92221f2f70354/d04e0fadc_logo.jpg";
-const WHATSAPP_URL = "https://api.whatsapp.com/send/?phone=56951955235";
+import { MapPin, Clock, Phone } from "lucide-react";
+import Logo from "@/components/brand/Logo";
+import { SITE, fullAddress, mapsUrl, whatsappLink } from "@/lib/siteConfig";
+import { WhatsAppIcon } from "./AppLayout";
 
 export default function Footer() {
   return (
-    <footer className="bg-foreground text-white">
-      <div className="max-w-7xl mx-auto px-6 py-16">
+    <footer className="relative bg-foreground text-white mt-10">
+      {/* Borde superior ondulado tipo glaseado */}
+      <svg className="absolute -top-[38px] left-0 w-full h-10 text-foreground" viewBox="0 0 1440 40" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="currentColor" d="M0 40 V20 Q 60 0 120 20 T 240 20 T 360 20 T 480 20 T 600 20 T 720 20 T 840 20 T 960 20 T 1080 20 T 1200 20 T 1320 20 T 1440 20 V40 Z" />
+      </svg>
+
+      <div className="max-w-7xl mx-auto px-6 pt-14 pb-10">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
           <div>
-            <div className="flex items-center gap-3 mb-4">
-              <img src="https://media.base44.com/images/public/69c531a8a8f92221f2f70354/52416eedd_Gemini_Generated_Image_e89n35e89n35e89n.png" alt="Jardín de Sama" className="w-12 h-12 rounded-full object-cover border-2 border-primary" />
-              <span className="font-heading text-xl font-semibold text-white">Plantas de Camila</span>
-            </div>
-            <p className="font-body text-sm text-white/60 leading-relaxed mb-4">Plantas ornamentales, tierras de hoja, variedad en maceteros y más productos para tu jardin.
-
-
+            <div className="mb-4"><Logo light size="lg" /></div>
+            <p className="font-body text-sm text-white/70 leading-relaxed mb-5 max-w-xs">
+              {SITE.tagline}. Chocolates, gomitas, dulces tradicionales chilenos, alfajores y cajas de regalo.
             </p>
             <a
-              href={WHATSAPP_URL}
+              href={whatsappLink("¡Hola Los Abuelitos! 🍬")}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-primary text-white text-sm font-body font-medium px-4 py-2 rounded-full hover:bg-primary/80 transition-colors">
-              
-              <MessageCircle className="w-4 h-4" />
-              Escríbele a Camila
+              className="inline-flex items-center gap-2 bg-[#25D366] text-white text-sm font-heading font-medium px-4 py-2 rounded-full hover:brightness-110 transition"
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+              Escríbenos por WhatsApp
             </a>
           </div>
 
           <div>
-            <h4 className="font-heading text-lg font-semibold mb-4 text-white">Navegación</h4>
-            <nav className="flex flex-col gap-3">
-              <Link to="/" className="font-body text-sm text-white/60 hover:text-primary transition-colors">Inicio</Link>
-              <Link to="/catalogo" className="font-body text-sm text-white/60 hover:text-primary transition-colors">Catálogo</Link>
-              <Link to="/nosotros" className="font-body text-sm text-white/60 hover:text-primary transition-colors">Nosotros</Link>
+            <h4 className="font-heading text-lg font-semibold mb-4 text-secondary">Navega</h4>
+            <nav className="flex flex-col gap-3 font-body text-sm">
+              <Link to="/" className="text-white/70 hover:text-secondary transition-colors">Inicio</Link>
+              <Link to="/catalogo" className="text-white/70 hover:text-secondary transition-colors">Todos los dulces</Link>
+              <Link to="/catalogo?ofertas=1" className="text-white/70 hover:text-secondary transition-colors">Ofertas</Link>
+              <Link to="/nosotros" className="text-white/70 hover:text-secondary transition-colors">Nosotros y ubicación</Link>
+              <Link to="/carrito" className="text-white/70 hover:text-secondary transition-colors">Mi carrito</Link>
             </nav>
           </div>
 
           <div>
-            <h4 className="font-heading text-lg font-semibold mb-4 text-white">Encuéntranos</h4>
-            <div className="space-y-3">
-              <div className="flex items-start gap-3">
+            <h4 className="font-heading text-lg font-semibold mb-4 text-secondary">Visítanos</h4>
+            <div className="space-y-3 font-body text-sm">
+              <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 text-white/70 hover:text-white">
                 <MapPin className="w-4 h-4 mt-0.5 text-primary shrink-0" />
-                <span className="font-body text-sm text-white/60">Domingo tocornal #1175 Puente Alto, Santiago, Chile</span>
-              </div>
-              <div className="flex items-start gap-3">
+                <span>{fullAddress}</span>
+              </a>
+              <div className="flex items-start gap-3 text-white/70">
                 <Clock className="w-4 h-4 mt-0.5 text-primary shrink-0" />
-                <span className="font-body text-sm text-white/60">Martes - Sábado: 14:00 - 19:00</span>
+                <span>
+                  {SITE.hours.map((h) => (
+                    <span key={h.days} className="block">{h.days}: {h.time}</span>
+                  ))}
+                </span>
               </div>
-              <div className="flex items-start gap-3">
+              <a href={whatsappLink()} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 text-white/70 hover:text-white">
                 <Phone className="w-4 h-4 mt-0.5 text-primary shrink-0" />
-                <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-body text-sm text-primary hover:underline">
-                  +56 9 5195 5235 (Camila)
-                </a>
-              </div>
+                <span>{SITE.phoneDisplay}</span>
+              </a>
             </div>
           </div>
         </div>
 
-        <div className="border-t border-white/10 mt-12 pt-8">
-        <p className="font-body text-xs text-white/30 text-center">
-            © {new Date().getFullYear()} Plantas de Camila · Puente Alto, Chile · Con 💚 por{' '}
-            <a 
-            href="https://christian-devsam.github.io/myPortfolioChristianDev/" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="hover:text-white transition-colors"
+        <div className="border-t border-white/10 mt-12 pt-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p className="font-body text-xs text-white/40 text-center">
+            © {new Date().getFullYear()} {SITE.fullName} · {SITE.commune}, Chile · Hecho con 🍬 por{" "}
+            <a
+              href="https://christian-devsam.github.io/myPortfolioChristianDev/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-white transition-colors"
             >
-            ChristianDEV
+              ChristianDEV
             </a>
-        </p>
+          </p>
+          <Link to="/admin" className="font-body text-xs text-white/30 hover:text-white/70">Acceso administración</Link>
         </div>
       </div>
-    </footer>);
-
+    </footer>
+  );
 }
